@@ -8,8 +8,11 @@ Two configs, each a stream of flat JSON rows:
 Rows are emitted lazily and written as JSONL (one JSON object per line). The
 crawler is **resumable**: at startup it scans the destination file for IDs
 already collected and skips them, so a crawl can be stopped and restarted
-without re-fetching anything. Erowid has 100k+ experience ids — a full crawl is
-a homelab job; see ``docs/dataset.md``.
+without re-fetching anything. A substance is known by the URL of its listing
+(``listing_url``), because the name on its page can differ from the listed one.
+In a file whose rows have no ``listing_url``, the pages are fetched again to
+compare them, and no row is written twice. Erowid has 100k+ experience ids — a
+full crawl is a homelab job; see ``docs/dataset.md``.
 
 Run::
 
@@ -22,10 +25,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import time
-from typing import Dict, Iterator, List, Optional, Set
+from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from pyerowid._transport import Transport, default_transport
+from pyerowid.parse import _ARCHIVE_PREFIX_RE
 from pyerowid.reports import (
     _CATEGORY_BASES,
     MAX_EXPERIENCE_ID,
@@ -66,10 +71,11 @@ def _exp_row(exp: Experience) -> dict:
     }
 
 
-def _substance_row(info: SubstanceInfo) -> dict:
+def _substance_row(info: SubstanceInfo, listing_url: str) -> dict:
     return {
         "name": info.name,
         "url": info.url,
+        "listing_url": listing_url,
         "picture": info.picture,
         "other_names": info.other_names,
         "description": info.description,
@@ -86,6 +92,39 @@ def _substance_row(info: SubstanceInfo) -> dict:
 # ---------------------------------------------------------------------------
 # Resumability helpers
 # ---------------------------------------------------------------------------
+
+def _mend_last_line(path) -> None:
+    """Repair a last line that a stopped crawl left without its line break.
+
+    A complete row gets the line break. A cut row is dropped, so the crawl
+    fetches it again, and the next row is not glued to it.
+    """
+    if not os.path.exists(path):
+        return
+    with open(path, "rb+") as fh:
+        start, last = 0, b""
+        for line in fh:
+            start += len(last)
+            last = line
+        if not last or last.endswith(b"\n"):
+            return
+        try:
+            json.loads(last)
+        except ValueError:
+            fh.truncate(start)
+        else:
+            fh.seek(0, os.SEEK_END)
+            fh.write(b"\n")
+
+
+_SITE_RE = re.compile(r"^https?://(?:www\.)?erowid\.org(?::\d+)?/", re.I)
+
+
+def _page_key(url: str) -> str:
+    """The page that *url* names, the same for every way to write its address."""
+    url = _ARCHIVE_PREFIX_RE.sub("", url).partition("#")[0]
+    return _SITE_RE.sub("", url).rstrip("/")
+
 
 def _read_done_exp_ids(path: str) -> Set[int]:
     """Return the set of exp_ids already written to *path* (empty if absent)."""
@@ -104,21 +143,30 @@ def _read_done_exp_ids(path: str) -> Set[int]:
     return done
 
 
-def _read_done_substance_names(path: str) -> Set[str]:
-    """Return substance names already written to *path* (empty if absent)."""
+def _read_done_substances(path: str) -> Tuple[Set[str], Set[Tuple[str, str]]]:
+    """Return ``(listing urls, old pages)`` already written to *path*.
+
+    A row without ``listing_url`` cannot be matched to a listing before its page
+    is fetched. Such a row is an old page, known by its ``(url, name)``.
+    """
     done: Set[str] = set()
+    old_pages: Set[Tuple[str, str]] = set()
     if not os.path.exists(path):
-        return done
+        return done, old_pages
     with open(path, encoding="utf-8") as fh:
         for line in fh:
             line = line.strip()
             if not line:
                 continue
             try:
-                done.add(json.loads(line)["name"])
+                row = json.loads(line)
+                if "listing_url" in row:
+                    done.add(row["listing_url"])
+                else:
+                    old_pages.add((row["url"], row["name"]))
             except Exception:
                 pass
-    return done
+    return done, old_pages
 
 
 # ---------------------------------------------------------------------------
@@ -151,13 +199,21 @@ def iter_substances(
     transport: Optional[Transport] = None,
     delay: float = 2.0,
     done: Optional[Set[str]] = None,
+    old_pages: Optional[Set[Tuple[str, str]]] = None,
     verbose: bool = True,
 ) -> Iterator[dict]:
-    """Yield substance rows for all vault categories, skipping *done* names."""
+    """Yield substance rows for all vault categories, skipping *done* listing URLs.
+
+    A page whose ``(url, name)`` is in *old_pages* is fetched but not yielded.
+    """
     from pyerowid.reports import _extract_list
 
     t = transport or default_transport()
-    done = done or set()
+    seen = {_page_key(url) for url in done or ()}
+    old_pages = {(_page_key(url), name) for url, name in old_pages or ()}
+    if verbose and old_pages:
+        print(f"substances: {len(old_pages)} rows have no listing_url; "
+              "their pages are fetched again to compare")
     for category in sorted(_CATEGORY_BASES):
         if verbose:
             print(f"substances: fetching category '{category}'")
@@ -168,7 +224,7 @@ def iter_substances(
                 print(f"  category '{category}' index failed: {e}")
             continue
         for listing in listings:
-            if listing.name in done:
+            if _page_key(listing.url) in seen:
                 if verbose:
                     print(f"  skip {listing.name} (already done)")
                 continue
@@ -179,8 +235,10 @@ def iter_substances(
                     print(f"  err {listing.name}: {e}")
                 continue
             time.sleep(delay)
-            done.add(info.name)
-            yield _substance_row(info)
+            seen.add(_page_key(listing.url))
+            if (_page_key(info.url), info.name) in old_pages:
+                continue
+            yield _substance_row(info, listing.url)
 
 
 # ---------------------------------------------------------------------------
@@ -204,14 +262,16 @@ def export_jsonl(
     if config not in CONFIGS:
         raise ValueError(f"unknown config {config!r}; expected one of {CONFIGS}")
 
+    _mend_last_line(path)
     if config == "experiences":
         done_ids = _read_done_exp_ids(path)
         rows = iter_experiences(transport=transport, delay=delay,
                                 done=done_ids, verbose=verbose)
     else:
-        done_names = _read_done_substance_names(path)
+        done_urls, old_pages = _read_done_substances(path)
         rows = iter_substances(transport=transport, delay=delay,
-                               done=done_names, verbose=verbose)
+                               done=done_urls, old_pages=old_pages,
+                               verbose=verbose)
 
     written = 0
     with open(path, "a", encoding="utf-8") as fh:

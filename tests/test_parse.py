@@ -1,6 +1,8 @@
 """Offline parser tests against real-markup fixtures (no network)."""
 import os
 
+import pytest
+
 from pyerowid.parse import (
     extract_experience_text,
     parse_experience,
@@ -58,6 +60,16 @@ def test_parse_substance_list():
     assert first.url.startswith("https://erowid.org/pharms/")
     assert "tylenol" in first.other_names
     assert first.effects
+
+
+@pytest.mark.parametrize("fixture", ["pharms_list.html", "pharms_list_real.html"])
+def test_listing_urls_are_the_live_page_urls(fixture):
+    """An absolute link, archived or not, gives the same URL as on the live site."""
+    listings = parse_substance_list(_read(fixture), "https://erowid.org/pharms/")
+    urls = {s.name: s.url for s in listings}
+    assert urls["acetaminophen"] == "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml"
+    assert urls["atomoxetine"] == "https://erowid.org/pharms/atomoxetine/atomoxetine.shtml"
+    assert urls["amphetamine"] == "https://erowid.org/chemicals/amphetamines/amphetamines.shtml"
 
 
 def test_parse_search():
