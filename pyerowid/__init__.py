@@ -1,10 +1,10 @@
-"""pyerowid — typed Python client for Erowid (erowid.org) + a markdown corpus dumper.
+"""pyerowid — typed Python client for Erowid (erowid.org) and JSONL dataset builders.
 
 Erowid is a reference library of psychoactive-substance information and
 first-person experience reports, maintained as a harm-reduction resource. This
 package scrapes its HTML behind clean dataclasses: read experience reports,
 browse the substance vaults (pharms / chemicals / plants / herbs / smarts /
-animals), search reports, and dump a markdown corpus for downstream NLP.
+animals), search reports, and build JSONL datasets for downstream NLP.
 
 Quick start::
 
