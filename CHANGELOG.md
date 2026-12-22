@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.1.2a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.2a1) (2026-12-22)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.1a1...0.1.2a1)
+
+**Merged pull requests:**
+
+- fix: resume the substance crawl by listing URL [\#10](https://github.com/LeMetadatarr/pyerowid/pull/10) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
+## [0.1.1a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.1a1) (2026-12-22)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.0a1...0.1.1a1)
+
+**Merged pull requests:**
+
+- fix\(ci\): keep PyPI publishing off and use the shared workflows [\#9](https://github.com/LeMetadatarr/pyerowid/pull/9) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.0a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.0a1) (2026-08-14)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.0.1a4...0.1.0a1)

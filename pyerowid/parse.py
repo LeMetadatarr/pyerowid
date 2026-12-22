@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import re
 from typing import List, Optional
+from urllib.parse import urljoin
 
 from bs4 import BeautifulSoup
 
@@ -34,6 +35,8 @@ from pyerowid.types import (
 
 _EXP_BASE = "https://erowid.org/experiences/exp.php"
 _ID_RE = re.compile(r"ID=(\d+)", re.I)
+# An archived page prefixes its absolute links with the time of the snapshot.
+_ARCHIVE_PREFIX_RE = re.compile(r"^(?:https?://web\.archive\.org)?/web/\d+[a-z_]*/")
 
 
 def extract_experience_text(html: str) -> str:
@@ -122,11 +125,12 @@ def parse_substance_list(html: str, base_url: str) -> List[SubstanceListing]:
         if not name:
             continue
         link = name.find("a")
+        href = _ARCHIVE_PREFIX_RE.sub("", link.get("href") or "") if link else ""
         common = cat.find("td", {"class": "topic-common"})
         desc = cat.find("td", {"class": "topic-desc"})
         listings.append(SubstanceListing(
             name=name.get_text().strip().lower(),
-            url=base_url + link["href"] if link and link.get("href") else base_url,
+            url=urljoin(base_url, href),
             other_names=common.get_text().strip().lower() if common else "",
             effects=desc.get_text().strip().lower() if desc else "",
         ))

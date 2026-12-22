@@ -51,7 +51,7 @@ The dumper is also installed as the `pyerowid-dump` console script.
 | Dataset | Source | Shape | Headline fields |
 |---|---|---|---|
 | **Experience reports** | `exp.php` / search | one md/report | `text` (long free-text), `substance`, `year`, `dosage`, demographics |
-| **Substance vault** | `/pharms/` and other vault pages | one md/substance | `name`, `other_names`, `chem_name`, `effects`/`uses`, `description` |
+| **Substance vault** | `/pharms/` and other vault pages | one md/substance | `name`, `listing_url`, `other_names`, `chem_name`, `effects`/`uses`, `description` |
 | **Dose records** | dose charts inside reports | tabular rows | `substance`, `amount`, `method`, `time`, `form` |
 
 The experience corpus is the flagship dataset: tens of thousands of long,
