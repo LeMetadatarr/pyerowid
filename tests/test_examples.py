@@ -6,21 +6,21 @@ from pathlib import Path
 
 import pytest
 
-from pyerowid import Transport
+from pyerowid import Transport, dataset
 
 EXAMPLES = Path(__file__).parent.parent / "examples"
 FIXTURES = Path(__file__).parent / "fixtures"
 
-# What each example prints when it got the data it asks for.
+# What each example prints when it got the data it asks for. Each text needs the data.
 EXPECTED = {
-    "01_get_experience.py": "An Unforgettable Ride! — ecstasy — 2000",
-    "02_search_reports.py": " | ",
-    "03_browse_vaults.py": "acetaminophen — paracetamol, tylenol",
-    "04_substance_page.py": "N-(4-hydroxyphenyl)acetamide",
-    "05_random_experience.py": "An Unforgettable Ride!",
-    "06_to_dict_json.py": '"exp_id": 1',
-    "07_transport.py": "transport: wayback",
-    "08_build_dataset.py": "substances: wrote 3 new rows",
+    "01_get_experience.py": ["An Unforgettable Ride! — ecstasy — 2000"],
+    "02_search_reports.py": [" | "],
+    "03_browse_vaults.py": ["'LSD'", "acetaminophen — paracetamol, tylenol"],
+    "04_substance_page.py": ["N-(4-hydroxyphenyl)acetamide"],
+    "05_random_experience.py": ["An Unforgettable Ride!"],
+    "06_to_dict_json.py": ['"exp_id": 1'],
+    "07_transport.py": ["transport: wayback"],
+    "08_build_dataset.py": ["experiences: wrote 3 new rows", "substances: wrote 3 new rows"],
 }
 
 
@@ -53,7 +53,17 @@ def test_every_example_is_checked():
 @pytest.mark.parametrize("name", EXPECTED)
 def test_example_runs(offline, capsys, name):
     runpy.run_path(str(EXAMPLES / name), run_name="__main__")
-    assert EXPECTED[name] in capsys.readouterr().out
+    out = capsys.readouterr().out
+    assert [text for text in EXPECTED[name] if text not in out] == []
+
+
+@pytest.mark.parametrize("name", sorted(set(EXPECTED) - {"07_transport.py"}))  # 07 asks for no data
+def test_the_check_of_each_example_notices_empty_data(offline, monkeypatch, capsys, name):
+    monkeypatch.setattr(Transport, "get_html", lambda self, path, **params: "<html></html>")
+    monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 10)
+    runpy.run_path(str(EXAMPLES / name), run_name="__main__")
+    out = capsys.readouterr().out
+    assert [text for text in EXPECTED[name] if text in out] == []
 
 
 def test_dataset_example_continues_on_a_second_run(offline):
