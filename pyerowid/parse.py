@@ -39,6 +39,22 @@ _ID_RE = re.compile(r"ID=(\d+)", re.I)
 _ARCHIVE_PREFIX_RE = re.compile(r"^(?:https?://web\.archive\.org)?/web/\d+[a-z_]*/")
 
 
+def _soup(html: str) -> BeautifulSoup:
+    """Parse *html* with a line break where a browser breaks the line, so that
+    ``get_text`` never joins two words or two numbers."""
+    soup = BeautifulSoup(html, "html.parser")
+    for tag in soup(["br", "div", "li", "p", "td", "tr"]):
+        tag.insert_before("\n")
+        if tag.name != "br":
+            tag.append("\n")
+    return soup
+
+
+def _line(element) -> str:
+    """The text of *element* on one line."""
+    return " ".join(element.get_text().split())
+
+
 def extract_experience_text(html: str) -> str:
     """Return the report body between the ``Start Body`` / ``End Body`` comments."""
     begin_delimiter = "<!-- Start Body -->"
@@ -58,39 +74,39 @@ def parse_experience(html: str, exp_id: int) -> Optional[Experience]:
     Returns ``None`` when the page carries no report (deleted / out-of-range id).
     """
     url = f"{_EXP_BASE}?ID={exp_id}"
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _soup(html)
     title = soup.find("div", {"class": "title"})
     if not title or not title.get_text().strip():
         return None
 
     exp = Experience(exp_id=int(exp_id), url=url)
-    exp.name = title.get_text().strip()
+    exp.name = _line(title)
     exp.text = extract_experience_text(html)
 
     author = soup.find("div", {"class": "author"})
     if author:
-        exp.author = author.get_text().strip()
+        exp.author = _line(author)
     substance = soup.find("div", {"class": "substance"})
     if substance:
-        exp.substance = substance.get_text().strip().lower().replace("/", ", ")
+        exp.substance = _line(substance).lower().replace("/", ", ")
 
     footdata = soup.find("table", {"class": "footdata"})
     if footdata:
-        lines = footdata.get_text().strip().lower().split("\n")
-        if len(lines) > 0:
-            exp.year = lines[0].split("expid:")[0].replace("exp year: ", "").strip()
-        if len(lines) > 1:
-            exp.gender = lines[1].replace("gender: ", "").strip()
-        if len(lines) > 2:
-            exp.age = lines[2].replace("age at time of experience: ", "").strip()
-        if len(lines) > 3:
-            exp.date = lines[3].replace("published: ", "").split("views:")[0].strip()
+        for cell in footdata.find_all("td"):
+            text = _line(cell).lower()
+            for field, label in _FOOTDATA.items():
+                if text.startswith(label):
+                    value = text[len(label):].split("expid:")[0].split("views:")[0]
+                    setattr(exp, field, value.strip())
 
     dosage_table = soup.find("table", {"class": "dosechart"})
     if dosage_table:
         exp.dosage = _parse_dose_chart(dosage_table)
     return exp
 
+
+_FOOTDATA = {"year": "exp year:", "gender": "gender:",
+             "age": "age at time of experience:", "date": "published:"}
 
 _DOSE_CELLS = ("time", "amount", "method", "substance", "form")
 
@@ -117,10 +133,10 @@ def _parse_dose_chart(table) -> List[DosageEntry]:
             for kind in kinds:
                 if kind in cells:
                     raise ValueError(f"dose chart: two {kind} cells in one row")
-                cells[kind] = cell.get_text().strip().lower()
+                cells[kind] = _line(cell).lower()
         if not cells:
             if row.get_text().strip():
-                raise ValueError(f"dose chart: unknown row {row.get_text().strip()[:80]!r}")
+                raise ValueError(f"dose chart: unknown row {_line(row)[:80]!r}")
             continue
         cells["time"] = cells.get("time", "").replace("dose:", "").strip()
         entries.append(DosageEntry(**{k: cells.get(k, "") for k in _DOSE_CELLS}))
@@ -137,7 +153,7 @@ def parse_categories(html: str) -> List[str]:
 
 def parse_substance_list(html: str, base_url: str) -> List[SubstanceListing]:
     """Parse a category index (``/pharms/`` etc.) into :class:`SubstanceListing`."""
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _soup(html)
     table = soup.find("table", {"class": "topic-chart-surround"})
     if not table:
         return []
@@ -152,10 +168,10 @@ def parse_substance_list(html: str, base_url: str) -> List[SubstanceListing]:
         common = cat.find("td", {"class": "topic-common"})
         desc = cat.find("td", {"class": "topic-desc"})
         listings.append(SubstanceListing(
-            name=name.get_text().strip().lower(),
+            name=_line(name).lower(),
             url=urljoin(base_url, href),
-            other_names=common.get_text().strip().lower() if common else "",
-            effects=desc.get_text().strip().lower() if desc else "",
+            other_names=_line(common).lower() if common else "",
+            effects=_line(desc).lower() if desc else "",
         ))
     return listings
 
@@ -168,7 +184,7 @@ def parse_search(html: str) -> List[Report]:
     inside ``table.exp-list-table`` that carries an ``ID=`` link.
     """
     base_url = "https://erowid.org/experiences/"
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _soup(html)
     table = soup.find("table", {"class": "exp-list-table"})
     if not table:
         return []
@@ -185,7 +201,7 @@ def parse_search(html: str) -> List[Report]:
         if not m:
             continue
         # the meaningful cells are name, author, substance, date (last four)
-        cells = [td.get_text(strip=True) for td in r.find_all("td")]
+        cells = [_line(td) for td in r.find_all("td")]
         tail = cells[-4:] if len(cells) >= 4 else cells
         name, author, substance, date = (tail + ["", "", "", ""])[:4]
         reports.append(Report(
@@ -206,7 +222,7 @@ def parse_search_page_count(html: str) -> int:
     returned"*) and returns the page count; returns ``1`` when the banner is
     absent (single-page result or unknown).
     """
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _soup(html)
     tbl = soup.find("table", {"class": "results-table"})
     if not tbl:
         return 1
@@ -219,11 +235,11 @@ def parse_page(html: str, url: str) -> SubstanceInfo:
     base_url = url
     if ".shtml" in base_url:
         base_url = "/".join(base_url.split("/")[:-1]) + "/"
-    soup = BeautifulSoup(html, "html.parser")
+    soup = _soup(html)
 
     title = soup.find("div", {"class": "title-section"})
     info = SubstanceInfo(
-        name=title.get_text().strip().lower() if title else "",
+        name=_line(title).lower() if title else "",
         url=base_url,
     )
 
@@ -233,10 +249,10 @@ def parse_page(html: str, url: str) -> SubstanceInfo:
 
     common = soup.find("div", {"class": "sum-common-name"})
     if common:
-        info.other_names = [n.strip().lower() for n in common.get_text().split(";")]
+        info.other_names = [n.strip().lower() for n in _line(common).split(";")]
     desc = soup.find("div", {"class": "sum-description"})
     if desc:
-        info.description = desc.get_text()
+        info.description = desc.get_text().strip()
 
     icons = soup.find("div", {"class": "summary-card-icon-surround"})
     if icons:
@@ -247,7 +263,7 @@ def parse_page(html: str, url: str) -> SubstanceInfo:
 
     def _txt(cls: str) -> Optional[str]:
         el = soup.find("div", {"class": cls})
-        return el.get_text() if el else None
+        return el.get_text().strip() if el else None
 
     if "/chem" in url or "/pharms" in url or "/smarts" in url:
         info.chem_name = _txt("sum-chem-name")
@@ -255,11 +271,11 @@ def parse_page(html: str, url: str) -> SubstanceInfo:
     elif "/animals" in url or "/plants" in url or "/herbs" in url:
         rows = soup.find_all("div", {"class": "fgs-row"})
         if len(rows) > 0 and rows[0].find("div", {"class": "family"}):
-            info.family = rows[0].find("div", {"class": "family"}).get_text()
+            info.family = _line(rows[0].find("div", {"class": "family"}))
         if len(rows) > 1 and rows[1].find("div", {"class": "genus"}):
-            info.genus = rows[1].find("div", {"class": "genus"}).get_text()
+            info.genus = _line(rows[1].find("div", {"class": "genus"}))
         if len(rows) > 2 and rows[2].find("div", {"class": "species"}):
-            info.species = rows[2].find("div", {"class": "species"}).get_text()
+            info.species = _line(rows[2].find("div", {"class": "species"}))
         if "/herbs" in url:
             info.uses = _txt("sum-uses")
         else:
