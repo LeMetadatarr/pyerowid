@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.3a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.3a1) (2026-12-22)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.2a1...0.1.3a1)
+
+**Merged pull requests:**
+
+- fix: make the dataset example use the JSONL builders [\#13](https://github.com/LeMetadatarr/pyerowid/pull/13) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.2a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.2a1) (2026-12-22)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.1a1...0.1.2a1)
