@@ -137,6 +137,44 @@ def test_substances_resume_on_a_file_without_listing_urls(monkeypatch, tmp_path)
     assert [r["name"] for r in _rows(out)] == ["methamphetamine", "ice"]
 
 
+@pytest.mark.parametrize("other", [
+    URL.replace("https", "http"), URL.replace("//", "//www."), URL + "#dose", URL + "/",
+    "https://web.archive.org/web/20241229090007/http://www.erowid.org:80/pharms/acetaminophen/acetaminophen.shtml"])
+def test_one_page_with_two_addresses_is_one_row(monkeypatch, tmp_path, other):
+    fetched = _substances(monkeypatch, "acetaminophen (paracetamol)")
+    listed = [dataset.SubstanceListing(name="a", url=URL)]
+    monkeypatch.setattr(reports, "_extract_list",
+                        lambda category, transport=None: listed if category == "pharms" else [])
+    out = str(tmp_path / "s.jsonl")
+    assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 1
+    listed[:] = [dataset.SubstanceListing(name="a", url=other)]
+    assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 0
+    assert len(fetched) == 1
+
+    fresh = str(tmp_path / "fresh.jsonl")
+    listed.append(dataset.SubstanceListing(name="a", url=URL))
+    assert dataset.export_jsonl("substances", fresh, delay=0, verbose=False) == 1
+    assert _rows(fresh)[0]["listing_url"] == other
+
+
+def test_resume_after_a_stop_at_any_byte_of_the_last_row(monkeypatch, tmp_path):
+    urls = [f"https://erowid.org/pharms/{n}/{n}.shtml" for n in "abc"]
+    monkeypatch.setattr(reports, "_extract_list", lambda category, transport=None: [
+        dataset.SubstanceListing(name=u, url=u) for u in urls] if category == "pharms" else [])
+    monkeypatch.setattr(dataset, "parse_substance_page", lambda url, transport=None: dataset.SubstanceInfo(
+        name=url, url=url, description="ação \n fim"))
+    out = tmp_path / "s.jsonl"
+    dataset.export_jsonl("substances", str(out), delay=0, verbose=False)
+    whole = out.read_bytes()
+    lines = whole.splitlines(keepends=True)
+    first, second = len(lines[0]), len(lines[0] + lines[1])
+    assert second - first > 100
+    for cut in range(first, second + 1):
+        out.write_bytes(whole[:cut])
+        dataset.export_jsonl("substances", str(out), delay=0, verbose=False)
+        assert out.read_bytes() == whole, cut
+
+
 def test_export_all_writes_both_configs(experiences, monkeypatch, tmp_path):
     _substances(monkeypatch, "acetaminophen (paracetamol)")
     assert dataset.export_all(str(tmp_path), delay=0, verbose=False) == {"experiences": 2, "substances": 1}

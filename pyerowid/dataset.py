@@ -25,10 +25,12 @@ from __future__ import annotations
 import argparse
 import json
 import os
+import re
 import time
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
 from pyerowid._transport import Transport, default_transport
+from pyerowid.parse import _ARCHIVE_PREFIX_RE
 from pyerowid.reports import (
     _CATEGORY_BASES,
     MAX_EXPERIENCE_ID,
@@ -90,6 +92,39 @@ def _substance_row(info: SubstanceInfo, listing_url: str) -> dict:
 # ---------------------------------------------------------------------------
 # Resumability helpers
 # ---------------------------------------------------------------------------
+
+def _mend_last_line(path) -> None:
+    """Repair a last line that a stopped crawl left without its line break.
+
+    A complete row gets the line break. A cut row is dropped, so the crawl
+    fetches it again, and the next row is not glued to it.
+    """
+    if not os.path.exists(path):
+        return
+    with open(path, "rb+") as fh:
+        start, last = 0, b""
+        for line in fh:
+            start += len(last)
+            last = line
+        if not last or last.endswith(b"\n"):
+            return
+        try:
+            json.loads(last)
+        except ValueError:
+            fh.truncate(start)
+        else:
+            fh.seek(0, os.SEEK_END)
+            fh.write(b"\n")
+
+
+_SITE_RE = re.compile(r"^https?://(?:www\.)?erowid\.org(?::\d+)?/", re.I)
+
+
+def _page_key(url: str) -> str:
+    """The page that *url* names, the same for every way to write its address."""
+    url = _ARCHIVE_PREFIX_RE.sub("", url).partition("#")[0]
+    return _SITE_RE.sub("", url).rstrip("/")
+
 
 def _read_done_exp_ids(path: str) -> Set[int]:
     """Return the set of exp_ids already written to *path* (empty if absent)."""
@@ -174,8 +209,8 @@ def iter_substances(
     from pyerowid.reports import _extract_list
 
     t = transport or default_transport()
-    done = done or set()
-    old_pages = old_pages or set()
+    seen = {_page_key(url) for url in done or ()}
+    old_pages = {(_page_key(url), name) for url, name in old_pages or ()}
     if verbose and old_pages:
         print(f"substances: {len(old_pages)} rows have no listing_url; "
               "their pages are fetched again to compare")
@@ -189,7 +224,7 @@ def iter_substances(
                 print(f"  category '{category}' index failed: {e}")
             continue
         for listing in listings:
-            if listing.url in done:
+            if _page_key(listing.url) in seen:
                 if verbose:
                     print(f"  skip {listing.name} (already done)")
                 continue
@@ -200,8 +235,8 @@ def iter_substances(
                     print(f"  err {listing.name}: {e}")
                 continue
             time.sleep(delay)
-            done.add(listing.url)
-            if (info.url, info.name) in old_pages:
+            seen.add(_page_key(listing.url))
+            if (_page_key(info.url), info.name) in old_pages:
                 continue
             yield _substance_row(info, listing.url)
 
@@ -227,6 +262,7 @@ def export_jsonl(
     if config not in CONFIGS:
         raise ValueError(f"unknown config {config!r}; expected one of {CONFIGS}")
 
+    _mend_last_line(path)
     if config == "experiences":
         done_ids = _read_done_exp_ids(path)
         rows = iter_experiences(transport=transport, delay=delay,
