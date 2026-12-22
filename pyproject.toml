@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pyerowid"
 dynamic = ["version"]
-description = "Typed Python client for Erowid (erowid.org) + a markdown corpus dumper"
+description = "Typed Python client for Erowid (erowid.org) and JSONL dataset builders"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "JarbasAi", email = "jarbasai@mailfence.com" }]
