@@ -40,6 +40,9 @@ def _t(transport: Optional[Transport]) -> Transport:
 def get_experience(exp_id: int, *, transport: Optional[Transport] = None) -> Optional[Experience]:
     """Fetch a single experience report by id (``None`` if it has no report).
 
+    A report whose dose chart cannot be read row by row raises
+    :class:`ValueError`.
+
     Example::
 
         import pyerowid
@@ -50,10 +53,7 @@ def get_experience(exp_id: int, *, transport: Optional[Transport] = None) -> Opt
         html = _t(transport).get_html("/experiences/exp.php", ID=exp_id)
     except Exception:
         return None
-    try:
-        return parse_experience(html, int(exp_id))
-    except Exception:
-        return None
+    return parse_experience(html, int(exp_id))
 
 
 def get_categories(*, transport: Optional[Transport] = None) -> List[str]:

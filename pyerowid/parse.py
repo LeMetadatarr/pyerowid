@@ -88,20 +88,43 @@ def parse_experience(html: str, exp_id: int) -> Optional[Experience]:
 
     dosage_table = soup.find("table", {"class": "dosechart"})
     if dosage_table:
-        times = dosage_table.find_all("td", {"align": "right"})
-        amount = dosage_table.find_all("td", {"class": "dosechart-amount"})
-        method = dosage_table.find_all("td", {"class": "dosechart-method"})
-        substance_cells = dosage_table.find_all("td", {"class": "dosechart-substance"})
-        form = dosage_table.find_all("td", {"class": "dosechart-form"})
-        for i in range(len(times)):
-            exp.dosage.append(DosageEntry(
-                time=times[i].get_text().lower().replace("dose:", "").strip(),
-                amount=amount[i].get_text().strip().lower() if i < len(amount) else "",
-                method=method[i].get_text().strip().lower() if i < len(method) else "",
-                substance=substance_cells[i].get_text().strip().lower() if i < len(substance_cells) else "",
-                form=form[i].get_text().strip().lower() if i < len(form) else "",
-            ))
+        exp.dosage = _parse_dose_chart(dosage_table)
     return exp
+
+
+_DOSE_CELLS = ("time", "amount", "method", "substance", "form")
+
+
+def _parse_dose_chart(table) -> List[DosageEntry]:
+    """One entry per row, from the cells of that row only; a cell that the row
+    lacks is empty. A chart whose rows cannot be told apart, or with a cell that
+    covers more than one row or column, raises :class:`ValueError`: a dose must
+    never move to another substance."""
+    for cell in table.find_all("td"):
+        if cell.parent.name != "tr":
+            raise ValueError("dose chart: a cell is outside a row or inside another cell")
+        if cell.get("rowspan", "1") != "1" or cell.get("colspan", "1") != "1":
+            raise ValueError("dose chart: a cell spans several rows or columns")
+    entries = []
+    for row in table.find_all("tr"):
+        if row.find("tr"):
+            raise ValueError("dose chart: a row is inside another row")
+        cells = {}
+        for cell in row.find_all("td"):
+            kinds = [k for k in _DOSE_CELLS if f"dosechart-{k}" in cell.get("class", [])]
+            if not kinds and cell.get("align") == "right":
+                kinds = ["time"]
+            for kind in kinds:
+                if kind in cells:
+                    raise ValueError(f"dose chart: two {kind} cells in one row")
+                cells[kind] = cell.get_text().strip().lower()
+        if not cells:
+            if row.get_text().strip():
+                raise ValueError(f"dose chart: unknown row {row.get_text().strip()[:80]!r}")
+            continue
+        cells["time"] = cells.get("time", "").replace("dose:", "").strip()
+        entries.append(DosageEntry(**{k: cells.get(k, "") for k in _DOSE_CELLS}))
+    return entries
 
 
 def parse_categories(html: str) -> List[str]:
