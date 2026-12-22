@@ -71,6 +71,7 @@ def test_substance_row(monkeypatch, tmp_path):
     assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 1
     row = _rows(out)[0]
     assert (row["name"], row["url"]) == ("acetaminophen (paracetamol)", "https://erowid.org/pharms/acetaminophen/")
+    assert row["listing_url"] == URL
     assert row["chem_name"] == "N-(4-hydroxyphenyl)acetamide"
     assert row["other_names"][:3] == ["tylenol", "paracetamol", "apap"]
     assert row["description"].startswith("Acetaminophen is a non-salicylate analgesic")
@@ -108,13 +109,32 @@ def test_substances_resume(monkeypatch, tmp_path):
     assert len(_rows(out)) == 1
 
 
-@pytest.mark.xfail(strict=True, reason="resume matches the listing's name against the page's name; they can differ")
 def test_substances_resume_when_the_listing_names_it_differently(monkeypatch, tmp_path):
     fetched = _substances(monkeypatch, "Acetaminophen")
     out = str(tmp_path / "s.jsonl")
     dataset.export_jsonl("substances", out, delay=0, verbose=False)
     assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 0
     assert len(fetched) == 1
+
+
+def test_substances_resume_on_a_file_without_listing_urls(monkeypatch, tmp_path):
+    """Two listings share a directory; the old file has the row of one of them."""
+    folder = "https://erowid.org/chemicals/meth/"
+    pages = {folder + "meth.shtml": "methamphetamine", folder + "ice.shtml": "ice"}
+
+    def fake_list(category, transport=None):
+        if category != "chemicals":
+            return []
+        return [dataset.SubstanceListing(name="listed as " + n, url=u) for u, n in pages.items()]
+
+    monkeypatch.setattr(reports, "_extract_list", fake_list)
+    monkeypatch.setattr(dataset, "parse_substance_page",
+                        lambda url, transport=None: dataset.SubstanceInfo(name=pages[url], url=folder))
+    out = tmp_path / "s.jsonl"
+    out.write_text(json.dumps({"name": "methamphetamine", "url": folder}) + "\n", encoding="utf-8")
+    assert dataset.export_jsonl("substances", str(out), delay=0, verbose=False) == 1
+    assert dataset.export_jsonl("substances", str(out), delay=0, verbose=False) == 0
+    assert [r["name"] for r in _rows(out)] == ["methamphetamine", "ice"]
 
 
 def test_export_all_writes_both_configs(experiences, monkeypatch, tmp_path):
