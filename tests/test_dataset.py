@@ -1,10 +1,14 @@
-"""Markdown corpus dumper — rendering and resumability (no network)."""
+"""JSONL dataset builders: rows and resumability (no network)."""
+import json
 import os
 
-from pyerowid import dataset
+import pytest
+
+from pyerowid import dataset, reports
 from pyerowid.parse import parse_experience, parse_page
 
 FIX = os.path.join(os.path.dirname(__file__), "fixtures")
+URL = "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml"
 
 
 def _read(name):
@@ -12,70 +16,113 @@ def _read(name):
         return fh.read()
 
 
-def test_experience_markdown_front_matter():
-    exp = parse_experience(_read("experience.html"), 1)
-    md = dataset.experience_markdown(exp)
-    assert md.startswith("---\n")
-    assert "kind: experience" in md
-    assert "exp_id: 1" in md
-    assert "# An Unforgettable Ride!" in md
-    assert "## Report" in md
-    assert "## Dosage" in md
-    assert "| oral |" in md
-    assert exp.text.split("\n")[0][:30] in md
+def _rows(path):
+    with open(path, encoding="utf-8") as fh:
+        return [json.loads(line) for line in fh]
 
 
-def test_substance_markdown():
-    url = "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml"
-    info = parse_page(_read("substance.html"), url)
-    md = dataset.substance_markdown(info)
-    assert "kind: substance" in md
-    assert "other_names:" in md
-    assert "chem_name:" in md
-    assert info.description.strip()[:20] in md
-
-
-def test_yaml_scalar_quoting():
-    assert dataset._yaml_scalar("plain") == "plain"
-    assert dataset._yaml_scalar("has: colon").startswith('"')
-    assert dataset._yaml_scalar("") == '""'
-
-
-def test_dump_substances_resumable(tmp_path, monkeypatch):
-    url = "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml"
-    info = parse_page(_read("substance.html"), url)
-    listing = dataset.SubstanceListing(name="acetaminophen", url=url)
-
-    calls = {"n": 0}
-
-    def fake_parse(u, transport=None):
-        calls["n"] += 1
-        return info
-
-    monkeypatch.setattr(dataset, "parse_substance_page", fake_parse)
-
-    out = str(tmp_path)
-    n1 = dataset.dump_substances(out, [listing], delay=0, verbose=False)
-    assert n1 == 1
-    assert os.path.exists(os.path.join(out, "substances", "acetaminophen.md"))
-    # second run skips the already-written file (resumable)
-    n2 = dataset.dump_substances(out, [listing], delay=0, verbose=False)
-    assert n2 == 0
-    assert calls["n"] == 1
-
-
-def test_dump_experiences_skips_existing(tmp_path, monkeypatch):
-    exp = parse_experience(_read("experience.html"), 1)
-
-    calls = {"n": 0}
+@pytest.fixture
+def experiences(monkeypatch):
+    """Ids 1..3 exist on the fake site except 2; returns the ids fetched."""
+    fetched = []
 
     def fake_get(exp_id, transport=None):
-        calls["n"] += 1
-        return exp
+        fetched.append(exp_id)
+        if exp_id == 2:
+            return None
+        return parse_experience(_read("experience.html"), exp_id)
 
+    monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 3)
     monkeypatch.setattr(dataset, "get_experience", fake_get)
+    return fetched
 
-    out = str(tmp_path)
-    assert dataset.dump_experiences(out, [1], delay=0, verbose=False) == 1
-    assert dataset.dump_experiences(out, [1], delay=0, verbose=False) == 0
-    assert calls["n"] == 1
+
+def _substances(monkeypatch, listed_name):
+    """One substance, listed as `listed_name` in one category; returns the pages fetched."""
+    info = parse_page(_read("substance.html"), URL)
+    fetched = []
+
+    def fake_parse(url, transport=None):
+        fetched.append(url)
+        return info
+
+    def fake_list(category, transport=None):
+        return [dataset.SubstanceListing(name=listed_name, url=URL)] if category == "pharms" else []
+
+    monkeypatch.setattr(dataset, "parse_substance_page", fake_parse)
+    monkeypatch.setattr(reports, "_extract_list", fake_list)
+    return fetched
+
+
+def test_experience_row(experiences, tmp_path):
+    out = str(tmp_path / "e.jsonl")
+    assert dataset.export_jsonl("experiences", out, delay=0, limit=1, verbose=False) == 1
+    row = _rows(out)[0]
+    assert (row["exp_id"], row["name"], row["substance"], row["author"]) == (1, "An Unforgettable Ride!", "ecstasy", "by Johnny Blaze")
+    assert (row["year"], row["date"], row["url"]) == ("2000", "may 30, 2000", "https://erowid.org/experiences/exp.php?ID=1")
+    assert row["dosage"][0] == {"time": "t+ 0:00", "amount": "0.5 tablets", "method": "oral", "substance": "mdma", "form": "(pill / tablet)"}
+    assert len(row["dosage"]) == 2
+    assert row["text"].startswith("Finally friday arrives")
+
+
+def test_substance_row(monkeypatch, tmp_path):
+    _substances(monkeypatch, "acetaminophen (paracetamol)")
+    out = str(tmp_path / "s.jsonl")
+    assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 1
+    row = _rows(out)[0]
+    assert (row["name"], row["url"]) == ("acetaminophen (paracetamol)", "https://erowid.org/pharms/acetaminophen/")
+    assert row["chem_name"] == "N-(4-hydroxyphenyl)acetamide"
+    assert row["other_names"][:3] == ["tylenol", "paracetamol", "apap"]
+    assert row["description"].startswith("Acetaminophen is a non-salicylate analgesic")
+
+
+def test_a_row_is_one_line_and_keeps_its_characters(monkeypatch, tmp_path):
+    info = parse_page(_read("substance.html"), URL)
+    info.description = 'a: "quoted"\nsecond line, ção'
+    _substances(monkeypatch, info.name)
+    monkeypatch.setattr(dataset, "parse_substance_page", lambda url, transport=None: info)
+    out = str(tmp_path / "s.jsonl")
+    dataset.export_jsonl("substances", out, delay=0, verbose=False)
+    with open(out, encoding="utf-8") as fh:
+        lines = fh.read().split("\n")
+    assert len(lines) == 2 and lines[1] == ""
+    assert "ção" in lines[0]
+    assert json.loads(lines[0])["description"] == info.description
+
+
+def test_experiences_resume(experiences, tmp_path):
+    out = str(tmp_path / "e.jsonl")
+    assert dataset.export_jsonl("experiences", out, delay=0, limit=1, verbose=False) == 1
+    experiences.clear()
+    assert dataset.export_jsonl("experiences", out, delay=0, verbose=False) == 1
+    assert experiences == [2, 3]
+    assert [r["exp_id"] for r in _rows(out)] == [1, 3]
+
+
+def test_substances_resume(monkeypatch, tmp_path):
+    fetched = _substances(monkeypatch, "acetaminophen (paracetamol)")
+    out = str(tmp_path / "s.jsonl")
+    assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 1
+    assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 0
+    assert len(fetched) == 1
+    assert len(_rows(out)) == 1
+
+
+@pytest.mark.xfail(strict=True, reason="resume matches the listing's name against the page's name; they can differ")
+def test_substances_resume_when_the_listing_names_it_differently(monkeypatch, tmp_path):
+    fetched = _substances(monkeypatch, "Acetaminophen")
+    out = str(tmp_path / "s.jsonl")
+    dataset.export_jsonl("substances", out, delay=0, verbose=False)
+    assert dataset.export_jsonl("substances", out, delay=0, verbose=False) == 0
+    assert len(fetched) == 1
+
+
+def test_export_all_writes_both_configs(experiences, monkeypatch, tmp_path):
+    _substances(monkeypatch, "acetaminophen (paracetamol)")
+    assert dataset.export_all(str(tmp_path), delay=0, verbose=False) == {"experiences": 2, "substances": 1}
+    assert sorted(os.listdir(tmp_path)) == ["erowid-experiences.jsonl", "erowid-substances.jsonl"]
+
+
+def test_unknown_config(tmp_path):
+    with pytest.raises(ValueError):
+        dataset.export_jsonl("plants", str(tmp_path / "x.jsonl"))
