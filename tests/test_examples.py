@@ -61,7 +61,11 @@ def test_example_runs(offline, capsys, name):
 def test_the_check_of_each_example_notices_empty_data(offline, monkeypatch, capsys, name):
     monkeypatch.setattr(Transport, "get_html", lambda self, path, **params: "<html></html>")
     monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 10)
-    runpy.run_path(str(EXAMPLES / name), run_name="__main__")
+    if name == "04_substance_page.py":  # a page without a summary card raises
+        with pytest.raises(ValueError):
+            runpy.run_path(str(EXAMPLES / name), run_name="__main__")
+    else:
+        runpy.run_path(str(EXAMPLES / name), run_name="__main__")
     out = capsys.readouterr().out
     assert [text for text in EXPECTED[name] if text in out] == []
 

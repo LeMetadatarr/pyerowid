@@ -36,8 +36,8 @@ def test_search_reports_start_adds_params(monkeypatch):
     assert captured.get("Max") == 50
 
 
-def test_search_reports_no_start_no_pagination_params(monkeypatch):
-    """search_reports without start does NOT add Start/Max params."""
+def test_search_reports_no_start_sends_the_page_size_only(monkeypatch):
+    """search_reports without start sends Max and no Start."""
     captured = {}
 
     class FakeTransport:
@@ -47,7 +47,7 @@ def test_search_reports_no_start_no_pagination_params(monkeypatch):
 
     search_reports("LSD", transport=FakeTransport())
     assert "Start" not in captured
-    assert "Max" not in captured
+    assert captured["Max"] == 100
 
 
 # ---------------------------------------------------------------------------
@@ -99,12 +99,10 @@ def test_search_all_reports_multi_page(monkeypatch):
             call_log.append(dict(params))
             return page1_html if "Start" not in params else empty_html
 
-    results = search_all_reports("synesthesia", max_pages=2, transport=FakeTransport())
-    # page 0 (no Start) + page 1 (Start=100) = 2 fetches
+    with pytest.raises(RuntimeError, match="100 of 232"):
+        search_all_reports("synesthesia", max_pages=2, transport=FakeTransport())
     assert len(call_log) == 2
     assert call_log[1]["Start"] == 100
-    # 100 from page 1 + 0 from page 2 (empty)
-    assert len(results) == 100
 
 
 # ---------------------------------------------------------------------------

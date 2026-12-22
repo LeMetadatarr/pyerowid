@@ -29,7 +29,7 @@ import re
 import time
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
-from pyerowid._transport import Transport, default_transport
+from pyerowid._transport import BlockedError, Transport, default_transport
 from pyerowid.parse import _ARCHIVE_PREFIX_RE
 from pyerowid.reports import (
     _CATEGORY_BASES,
@@ -40,6 +40,8 @@ from pyerowid.reports import (
 from pyerowid.types import Experience, SubstanceInfo, SubstanceListing
 
 CONFIGS = ("experiences", "substances")
+# a crawl stops after this many failed requests in a row
+_MAX_FAILURES = 5
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +49,8 @@ CONFIGS = ("experiences", "substances")
 # ---------------------------------------------------------------------------
 
 def _exp_row(exp: Experience) -> dict:
-    return {
+    archived = {"archived_at": exp.archived_at} if exp.archived_at else {}
+    return {**archived,
         "exp_id": exp.exp_id,
         "url": exp.url,
         "name": exp.name,
@@ -72,7 +75,8 @@ def _exp_row(exp: Experience) -> dict:
 
 
 def _substance_row(info: SubstanceInfo, listing_url: str) -> dict:
-    return {
+    archived = {"archived_at": info.archived_at} if info.archived_at else {}
+    return {**archived,
         "name": info.name,
         "url": info.url,
         "listing_url": listing_url,
@@ -160,6 +164,8 @@ def _read_done_substances(path: str) -> Tuple[Set[str], Set[Tuple[str, str]]]:
                 continue
             try:
                 row = json.loads(line)
+                if row["name"] == "":
+                    continue  # an unreadable page saved as a row: fetch it again
                 if "listing_url" in row:
                     done.add(row["listing_url"])
                 else:
@@ -186,13 +192,24 @@ def iter_experiences(
     todo = [i for i in range(1, MAX_EXPERIENCE_ID + 1) if i not in done]
     if verbose:
         print(f"experiences: {len(todo)} ids to fetch (skipping {len(done)} already done)")
+    failures = 0
     for exp_id in todo:
+        exp = None
+        # a failed id is not written, so a later run tries it again
         try:
             exp = get_experience(exp_id, transport=t)
-        except ValueError as e:  # not written, so a later run tries again
+            failures = 0
+        except ValueError as e:
             if verbose:
                 print(f"  err {exp_id}: {e}")
-            exp = None
+        except BlockedError:
+            raise
+        except Exception as e:
+            failures += 1
+            if failures == _MAX_FAILURES:
+                raise
+            if verbose:
+                print(f"  err {exp_id}: {e}")
         time.sleep(delay)
         if exp is None:
             continue
@@ -219,11 +236,14 @@ def iter_substances(
     if verbose and old_pages:
         print(f"substances: {len(old_pages)} rows have no listing_url; "
               "their pages are fetched again to compare")
+    failures = 0
     for category in sorted(_CATEGORY_BASES):
         if verbose:
             print(f"substances: fetching category '{category}'")
         try:
             listings: List[SubstanceListing] = _extract_list(category, transport=t)
+        except BlockedError:
+            raise
         except Exception as e:
             if verbose:
                 print(f"  category '{category}' index failed: {e}")
@@ -235,7 +255,13 @@ def iter_substances(
                 continue
             try:
                 info: SubstanceInfo = parse_substance_page(listing.url, transport=t)
+                failures = 0
+            except BlockedError:
+                raise
             except Exception as e:
+                failures = 0 if isinstance(e, ValueError) else failures + 1
+                if failures == _MAX_FAILURES:
+                    raise
                 if verbose:
                     print(f"  err {listing.name}: {e}")
                 continue

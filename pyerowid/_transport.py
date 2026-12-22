@@ -28,11 +28,15 @@ The parsing layer (``parse.py``) is independent of how the HTML was fetched.
 """
 from __future__ import annotations
 
+import logging
 import os
+import re
 import time
+from datetime import datetime
 from typing import Any, Optional
 from urllib.parse import urlencode
 
+import requests
 from unblock_requests import CloudflareSession
 
 # Defer to shared block detection when available, fall back to erowid markers
@@ -66,6 +70,46 @@ def _is_block_page(text: str) -> bool:
         return True
     head = text[:1500]
     return any(marker in head for marker in _BLOCK_MARKERS)
+
+
+LOG = logging.getLogger(__name__)
+
+
+class BlockedError(RuntimeError):
+    """erowid.org answered with its block page, and no archive copy was usable."""
+
+
+class ArchivedHTML(str):
+    """A page read from the Internet Archive.
+
+    Attributes:
+        archive_url: the snapshot that was read.
+        archived_at: its date, ``YYYY-MM-DDTHH:MM:SSZ``, or ``""`` if unknown.
+    """
+
+    def __new__(cls, html: str, archive_url: str, archived_at: str):
+        page = super().__new__(cls, html)
+        page.archive_url, page.archived_at = archive_url, archived_at
+        return page
+
+
+def _archived(url: str) -> Optional[ArchivedHTML]:
+    """The latest archive copy of *url*, or ``None`` if there is no usable one."""
+    from unblock_requests import wayback_html
+
+    fetched = [""]
+
+    def fetch(address: str, **kwargs: Any) -> Any:
+        resp = requests.get(address, **kwargs)
+        fetched.append(resp.url)
+        return resp
+
+    html = wayback_html(url, get=fetch)
+    if not html or _is_block_page(html):
+        return None
+    stamp = re.search(r"/web/(\d{14})", fetched[-1])
+    when = datetime.strptime(stamp[1], "%Y%m%d%H%M%S").strftime("%Y-%m-%dT%H:%M:%SZ") if stamp else ""
+    return ArchivedHTML(html, fetched[-1], when)
 
 
 def _truthy(value: Optional[str]) -> bool:
@@ -165,7 +209,7 @@ class Transport:
                 mode=self.mode,
                 flaresolverr_url=self.flaresolverr_url,
                 flaresolverr_timeout_ms=self.flaresolverr_timeout_ms,
-                wayback_fallback=self.wayback_fallback,
+                wayback_fallback=False,  # get_html does it, after the back-off
                 env_prefix=_ENV_PREFIX,
             )
         return self._session
@@ -181,11 +225,15 @@ class Transport:
         """GET ``{BASE}{path}`` (with query *params*) and return the HTML.
 
         Requests are throttled to a polite base delay. If the live site answers
-        with its IP-block page, the transport **backs off** — it widens the
-        inter-request delay (so the rest of the run runs slower) and retries
-        live with exponential sleep. Only when the block persists does it fall
-        back to the latest Internet Archive snapshot, so the catalog stays
-        readable from blocked exit IPs.
+        with its IP-block page, the transport widens the delay for the rest of
+        the run and retries with exponential sleep. When the block persists, it
+        reads the latest Internet Archive snapshot, logs a warning and returns
+        an :class:`ArchivedHTML`. Other failures use the archive only with
+        ``wayback_fallback``.
+
+        Raises:
+            BlockedError: the block persists and the archive has no copy.
+            Exception: the error of the live request.
         """
         url = path if path.startswith("http") else f"{BASE}{path}"
         if params:
@@ -193,26 +241,44 @@ class Transport:
 
         if self._resolved_mode() == "wayback":
             self._throttle()
-            return self._fetch(url)
+            page = _archived(url)
+            if page is None:
+                raise RuntimeError(f"no Internet Archive copy of {url}")
+            return page
 
-        text = ""
         for attempt in range(self._block_retries + 1):
             self._throttle()
-            text = self._fetch(url)
-            if not _is_block_page(text):
+            try:
+                text = self._fetch(url)
+            except RuntimeError as e:
+                # the session raises this for a block page
+                if "bot challenge" not in str(e):
+                    failure = e
+                    break
+                text = None
+            except Exception as e:
+                failure = e
+                break
+            if text is not None and not _is_block_page(text):
                 return text
-            # blocked → slow every subsequent request (adaptive, capped) and
-            # wait, with exponential growth, before retrying this one live.
+            failure = BlockedError(f"erowid.org answered {url} with its block page")
+            # blocked: slow every later request (capped), then retry this one
             self._min_delay = min(_MAX_DELAY, max(self._min_delay, _DEFAULT_DELAY) * 2.0)
             if attempt < self._block_retries:
                 time.sleep(self._block_backoff * (2 ** attempt))
 
-        # persistent block → Internet Archive
-        from unblock_requests import wayback_html
-        snapshot = wayback_html(url)
-        if snapshot and not _is_block_page(snapshot):
-            return snapshot
-        return text
+        if not (isinstance(failure, BlockedError) or self._wayback_fallback()):
+            raise failure
+        try:
+            page = _archived(url)
+        except Exception:
+            LOG.debug("Internet Archive lookup failed", exc_info=True)
+            page = None
+        if page is None:
+            raise failure
+        LOG.warning("live request failed (%s); using the Internet Archive copy of %s from %s",
+                    failure, url, page.archived_at or "an unknown date")
+        return page
 
 
 _DEFAULT_TRANSPORT: Optional[Transport] = None

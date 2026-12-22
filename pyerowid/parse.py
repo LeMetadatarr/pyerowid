@@ -214,6 +214,13 @@ def parse_search_page_count(html: str) -> int:
     return int(m.group(1)) if m else 1
 
 
+def parse_search_total(html: str) -> Optional[int]:
+    """The number of reports of a search, from the banner; ``None`` if absent."""
+    banner = BeautifulSoup(html, "html.parser").find("table", {"class": "results-table"})
+    m = banner and re.search(r"(\d+)\s+reports\s+returned", banner.get_text(), re.I)
+    return int(m.group(1)) if m else None
+
+
 def parse_page(html: str, url: str) -> SubstanceInfo:
     """Parse a substance vault summary page into a :class:`SubstanceInfo`."""
     base_url = url
@@ -222,8 +229,10 @@ def parse_page(html: str, url: str) -> SubstanceInfo:
     soup = BeautifulSoup(html, "html.parser")
 
     title = soup.find("div", {"class": "title-section"})
+    if not (title and title.get_text().strip()):
+        raise ValueError(f"no summary card at {url}")
     info = SubstanceInfo(
-        name=title.get_text().strip().lower() if title else "",
+        name=title.get_text().strip().lower(),
         url=base_url,
     )
 
