@@ -40,7 +40,7 @@ for row in pyerowid.search_reports("LSD", order="recent")[:5]:
     print(row.exp_id, row.substance, row.name)
 ```
 
-When the site answers with its block page and the retries end, the library reads a copy from the Internet Archive. The result then has its date in `archived_at`.
+When the site answers with its block page and the retries end, the library reads a copy from the Internet Archive. A report or a substance page then has the date in `archived_at`. Rows of a search or a list have no date: the log has a warning.
 
 ## Without the network
 

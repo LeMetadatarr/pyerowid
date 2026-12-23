@@ -24,7 +24,7 @@ dataset.export_jsonl("substances", "substances.jsonl", limit=5)
 dataset.export_all("erowid_dataset")
 ```
 
-`export_jsonl` takes `transport`, `delay` (2 seconds), `limit` and `verbose` by name, and returns the number of new rows. `export_all` writes `erowid-experiences.jsonl` and `erowid-substances.jsonl` in the folder, and returns the counts. `iter_experiences` and `iter_substances` give the rows without a file.
+`export_jsonl` takes `transport`, `delay` (2 seconds), `limit` and `verbose` by name, and returns the number of new rows. `export_all` writes `erowid-experiences.jsonl` and `erowid-substances.jsonl` in the folder, and returns the counts. `iter_experiences` and `iter_substances` give the rows without a file. Many ids have no report, and a complete crawl takes a long time.
 
 ## Command
 

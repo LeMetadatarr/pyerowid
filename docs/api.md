@@ -27,7 +27,7 @@ All take `transport=` by name.
 
 `Erowid(transport=None, *, flaresolverr_url, flaresolverr_timeout_ms, wayback, wayback_fallback)` holds one [transport](advanced.md). Its `transport` is a mode name or a `Transport`.
 
-It has the functions above as methods. `parse_substance_page` is the method `parse_page`. The search methods take no `start` and no `page_size`.
+It has the functions above as methods. `parse_substance_page` is the method `parse_page`. The search methods take no `start` and no `page_size`. The method `random_experience()` takes no `max_id` and no `attempts`.
 
 ## Models
 
@@ -50,8 +50,9 @@ It has the functions above as methods. `parse_substance_page` is the method `par
 | A search reply that is not a search page | `RuntimeError` |
 | A vault list or a summary page without its table or card | `ValueError` |
 | A dose chart that cannot be read row by row | `ValueError` |
-| A mode name that is not known, or `page_size` below 1 | `ValueError` |
+| A mode name that is not known, or `page_size` below 1 in `search_all_reports` | `ValueError` |
 | The block page stays, and the archive has no copy | `pyerowid.BlockedError` |
+| Mode `wayback`, and the archive has no copy | `RuntimeError` |
 | An HTTP error status, or no connection | the error of the request |
 | `search_all_reports` gets fewer rows than the site counts, or the same page again | `RuntimeError` |
 

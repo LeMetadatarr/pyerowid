@@ -31,7 +31,7 @@ transport = pyerowid.Transport(mode="requests", delay=5.0)
 pyerowid.get_experience(1, transport=transport)
 ```
 
-`Transport` takes `mode`, `flaresolverr_url`, `flaresolverr_timeout_ms`, `wayback_fallback` and `delay`, all by name. An argument wins over the environment.
+`Transport` takes `mode`, `flaresolverr_url`, `flaresolverr_timeout_ms`, `wayback_fallback` and `delay`, all by name. An argument wins over its own variable. A mode in `PYEROWID_TRANSPORT` wins over a server address.
 
 | Variable | Value |
 | :--- | :--- |
