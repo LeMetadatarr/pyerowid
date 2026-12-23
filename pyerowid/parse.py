@@ -41,12 +41,23 @@ _ARCHIVE_PREFIX_RE = re.compile(r"^(?:https?://web\.archive\.org)?/web/\d+[a-z_]
 
 def _soup(html: str) -> BeautifulSoup:
     """Parse *html* with a line break where a browser breaks the line, so that
-    ``get_text`` never joins two words or two numbers."""
+    ``get_text`` never joins two words or two numbers. A raised number keeps
+    apart from the number before it: "1 1/2" for a fraction, else "10^6"."""
     soup = BeautifulSoup(html, "html.parser")
-    for tag in soup(["br", "div", "li", "p", "td", "tr"]):
+    for tag in soup("sup"):
+        before = tag.find_previous(string=True)
+        if not (before and before.rstrip()[-1:].isdigit() and tag.get_text().strip().isdigit()):
+            continue
+        after = tag.next_sibling
+        fraction = isinstance(after, str) and after.lstrip()[:1] in ("/", "\u2044")
+        tag.insert_before(" " if fraction else "^")
+    for tag in soup(["blockquote", "br", "center", "dd", "div", "dt", "h1", "h2", "h3",
+                     "h4", "h5", "h6", "hr", "li", "p", "td", "tr"]):
         tag.insert_before("\n")
-        if tag.name != "br":
+        if tag.name not in ("br", "hr"):
             tag.append("\n")
+        else:
+            tag.insert_after("\n")
     return soup
 
 
