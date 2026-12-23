@@ -177,9 +177,9 @@ static HTML files, not query endpoints.
 | `info` | `<a>` tags inside `div.summary-card-icon-surround`, mapped `{img.alt: href}` | all |
 | `chem_name` | `div.sum-chem-name` | `/chem`, `/pharms`, `/smarts` |
 | `effects` | `div.sum-effects` | chemicals, pharms, smarts, plants, animals |
-| `family` | `div.fgs-row[0] div.family` | plants, animals |
-| `genus` | `div.fgs-row[1] div.genus` | plants, animals |
-| `species` | `div.fgs-row[2] div.species` | plants, animals |
+| `family` | `div.fgs-row[0] div.family` | plants, herbs, animals |
+| `genus` | `div.fgs-row[1] div.genus` | plants, herbs, animals |
+| `species` | `div.fgs-row[2] div.species` | plants, herbs, animals |
 | `uses` | `div.sum-uses` | herbs only |
 
 ## Caveats

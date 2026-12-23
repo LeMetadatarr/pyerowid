@@ -26,7 +26,7 @@ A reader of erowid.org pages: reports, search, vault lists, substance pages, and
 - All requests go through `Transport.get_html`.
 - A parser raises `ValueError` for a reply that is not the expected page.
 - A dose must not move to another substance. A chart that cannot be read row by row raises.
-- A result from the archive carries `archived_at`.
+- A report or a substance page from the archive carries `archived_at`. Search and list rows do not.
 
 ## Test
 

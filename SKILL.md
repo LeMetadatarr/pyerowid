@@ -16,8 +16,14 @@ This is the accessible entry point to Erowid's harm-reduction library for users 
 
 ## Install
 
+The package is not on PyPI.
+
 ```bash
-pip install pyerowid
+git clone https://github.com/LeMetadatarr/pyerowid
+cd pyerowid
+uv venv
+source .venv/bin/activate
+uv pip install --prerelease=allow .
 ```
 
 ## Core operations
