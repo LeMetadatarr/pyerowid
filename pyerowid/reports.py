@@ -188,7 +188,8 @@ def search_all_reports(search_term: str, order: str = "substance", *,
         max_pages:  Stop after this many pages (``None`` = no cap).
 
     Raises:
-        RuntimeError: the pages end, or repeat, before the counted number.
+        RuntimeError: a reply is not a search page, or the pages end, or
+            repeat, before the counted number.
 
     Example::
 
@@ -214,6 +215,8 @@ def search_all_reports(search_term: str, order: str = "substance", *,
         page = parse_search(html)
         counted = parse_search_total(html)
         total = total if counted is None else counted
+        if total is None and "exp-list-table" not in html:
+            raise RuntimeError(f"search {search_term!r}: not a search page at {start}")
         new = [r for r in page if r.exp_id not in seen]
         if page and not new:
             raise RuntimeError(f"search {search_term!r}: the site gave the same reports again at {start}")

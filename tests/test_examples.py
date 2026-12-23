@@ -61,8 +61,10 @@ def test_example_runs(offline, capsys, name):
 def test_the_check_of_each_example_notices_empty_data(offline, monkeypatch, capsys, name):
     monkeypatch.setattr(Transport, "get_html", lambda self, path, **params: "<html></html>")
     monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 10)
-    if name == "04_substance_page.py":  # a page without a summary card raises
-        with pytest.raises(ValueError):
+    raising = {"03_browse_vaults.py": ValueError, "04_substance_page.py": ValueError,
+               "08_build_dataset.py": dataset.CrawlError}
+    if name in raising:  # an unreadable page is an error, not an empty result
+        with pytest.raises(raising[name]):
             runpy.run_path(str(EXAMPLES / name), run_name="__main__")
     else:
         runpy.run_path(str(EXAMPLES / name), run_name="__main__")

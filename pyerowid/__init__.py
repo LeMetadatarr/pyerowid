@@ -53,10 +53,11 @@ from pyerowid.reports import (
     search_all_reports,
     search_reports,
 )
-from pyerowid._transport import Transport
+from pyerowid._transport import BlockedError, Transport
 from pyerowid.version import __version__
 
 __all__ = [
+    "BlockedError",
     "DosageEntry",
     "Experience",
     "Report",

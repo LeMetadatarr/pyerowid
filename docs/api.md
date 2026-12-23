@@ -40,7 +40,8 @@ It mirrors every module-level function as a method.
 
 ### `Experience`
 `exp_id`, `url`, `name`, `author`, `substance`, `text`, `year`, `gender`,
-`age`, `date`, `dosage: List[DosageEntry]`. `site_id` returns `str(exp_id)`.
+`age`, `date`, `dosage: List[DosageEntry]`, `archived_at`. `site_id` returns
+`str(exp_id)`.
 Has `to_dict()`.
 
 ### `DosageEntry`
@@ -57,7 +58,10 @@ Has `to_dict()`.
 `name`, `url`, `picture`, `other_names: List[str]`, `description`,
 `info: Dict[str, str]` (linked sub-pages), plus the kind-specific
 `chem_name` / `effects` (chemicals, pharms, smarts) or `family` / `genus` /
-`species` / `uses` (plants, herbs, animals).
+`species` / `uses` (plants, herbs, animals), and `archived_at`.
+
+`archived_at` is the date of the Internet Archive copy that the object comes
+from. It is `""` for a live page, and `to_dict()` and the dataset rows omit it.
 
 ## Errors
 
@@ -65,7 +69,13 @@ Has `to_dict()`.
 |---|---|
 | Out-of-range / deleted experience id | `get_experience` returns `None` |
 | Bad transport mode | `ValueError` |
-| Network / non-2xx | underlying HTTP error propagates |
+| Network / non-2xx | underlying HTTP error propagates, from `get_experience` also |
+| Block page persists and the archive has no copy | `pyerowid.BlockedError` |
+| Vault page without a summary card, or index without a topic chart | `ValueError` |
+| Dose chart that cannot be read row by row | `ValueError` |
+| `search_all_reports` gets no search page, or fewer reports than counted | `RuntimeError` |
+| `page_size` below 1 | `ValueError` |
+| Dataset crawl with failed items | `pyerowid.dataset.CrawlError` after the other items; `.failed` lists them |
 
 For the full list of endpoints, query parameters, and HTML selectors used by
 this client, see [reverse-engineering.md](reverse-engineering.md).

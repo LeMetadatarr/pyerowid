@@ -90,7 +90,8 @@ def test_an_unreadable_substance_page_is_fetched_again(monkeypatch, tmp_path):
     _listed(monkeypatch, ["a"])
     out = str(tmp_path / "s.jsonl")
     bad = Pages(lambda _: "<html></html>")
-    assert dataset.export_jsonl("substances", out, transport=bad, delay=0, verbose=False) == 0
+    with pytest.raises(dataset.CrawlError):
+        dataset.export_jsonl("substances", out, transport=bad, delay=0, verbose=False)
     good = Pages(lambda _: CARD)
     assert dataset.export_jsonl("substances", out, transport=good, delay=0, verbose=False) == 1
 
@@ -106,6 +107,7 @@ def test_an_empty_row_of_an_old_file_is_fetched_again(monkeypatch, tmp_path):
 @pytest.mark.parametrize("blocked", [False, True], ids=["down", "blocked"])
 def test_a_crawl_of_a_dead_or_blocking_site_stops(monkeypatch, blocked):
     error, asked = (t.BlockedError("blocked"), 1) if blocked else (OSError("down"), 5)
+    monkeypatch.setattr(dataset, "_MAX_FAILURES", 5)
     monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 50)
     site = Pages(lambda _: error)
     with pytest.raises(type(error)):
@@ -193,3 +195,49 @@ def test_archived_rows_carry_the_date(monkeypatch):
     assert "archived_at" not in dataset._substance_row(live, "l") and "archived_at" not in live.to_dict()
     exp = reports.get_experience(1, transport=Pages(lambda _: t.ArchivedHTML("<div class='title'>T</div>", "u", "d")))
     assert dataset._exp_row(exp)["archived_at"] == "d" and exp.to_dict()["archived_at"] == "d"
+
+
+def _half_down(exp_id):
+    return OSError("HTTP 500") if exp_id % 2 == 0 else "<div class='title'>T</div>"
+
+
+@pytest.mark.parametrize("limit", [None, 4])
+def test_failed_experiences_raise_after_the_others(monkeypatch, tmp_path, limit):
+    monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 10)
+    out = tmp_path / "e.jsonl"
+    with pytest.raises(dataset.CrawlError) as error:
+        dataset.export_jsonl("experiences", str(out), transport=Pages(_half_down),
+                             delay=0, limit=limit, verbose=False)
+    ids = [json.loads(line)["exp_id"] for line in out.read_text().splitlines()]
+    assert ids == ([1, 3, 5, 7, 9] if limit is None else [1, 3, 5, 7])
+    assert error.value.failed == ([2, 4, 6, 8, 10] if limit is None else [2, 4, 6])
+    assert f"{len(error.value.failed)} items failed" in str(error.value) and "2, 4" in str(error.value)
+    again = Pages(lambda _: "<div class='title'>T</div>")
+    dataset.export_jsonl("experiences", str(out), transport=again, delay=0, verbose=False)
+    assert again.asked == [i for i in range(1, 11) if i not in ids]
+
+
+@pytest.mark.parametrize("answer", [OSError("HTTP 500"), "<html><title>Error</title></html>"],
+                         ids=["500", "error page"])
+def test_a_failed_index_is_never_a_finished_crawl(tmp_path, answer):
+    with pytest.raises(dataset.CrawlError) as error:
+        dataset.export_jsonl("substances", str(tmp_path / "s.jsonl"), transport=Pages(lambda _: answer),
+                             delay=0, verbose=False)
+    assert error.value.failed == [f"{c} index" for c in sorted(reports._CATEGORY_BASES)]
+
+
+def test_export_all_crawls_every_config_before_it_raises(monkeypatch, tmp_path):
+    monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 2)
+    with pytest.raises(dataset.CrawlError) as error:
+        dataset.export_all(str(tmp_path), transport=Pages(lambda _: OSError("500")), delay=0, verbose=False)
+    assert len(error.value.failed) == 2 + len(reports._CATEGORY_BASES)
+
+
+@pytest.mark.parametrize("page", ["<html></html>", "<html><title>500 Server Error</title></html>"])
+def test_a_search_that_gets_an_error_page_raises(page):
+    class Site:
+        def get_html(self, path, **params):
+            return page
+
+    with pytest.raises(RuntimeError):
+        reports.search_all_reports("x", transport=Site())
