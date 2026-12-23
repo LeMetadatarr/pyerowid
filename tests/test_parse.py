@@ -49,7 +49,12 @@ def test_extract_body_missing():
 
 
 def test_parse_experience_empty():
-    assert parse_experience("<html><body></body></html>", 999) is None
+    assert parse_experience("<div class='title'></div>", 999) is None
+
+
+def test_parse_experience_of_another_page_raises():
+    with pytest.raises(ValueError):
+        parse_experience("<html><body></body></html>", 999)
 
 
 def test_parse_substance_list():
