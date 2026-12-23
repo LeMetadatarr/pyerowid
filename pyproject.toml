@@ -5,11 +5,11 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "pyerowid"
 dynamic = ["version"]
-description = "Typed Python client for Erowid (erowid.org) + a markdown corpus dumper"
+description = "Typed Python client for Erowid (erowid.org) and JSONL dataset builders"
 readme = "README.md"
 license = { text = "Apache-2.0" }
 authors = [{ name = "JarbasAi", email = "jarbasai@mailfence.com" }]
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 dependencies = ["requests>=2.28", "beautifulsoup4>=4.11", "unblock_requests"]
 keywords = ["erowid", "psychoactives", "harm-reduction", "scraper", "metadata", "corpus"]
 classifiers = [
@@ -21,6 +21,7 @@ classifiers = [
 ]
 
 [project.optional-dependencies]
+anon = ["anon_requests"]
 stealth = ["curl-cffi"]
 test = ["pytest"]
 
@@ -28,8 +29,8 @@ test = ["pytest"]
 pyerowid-dump = "pyerowid.dataset:main"
 
 [project.urls]
-Homepage = "https://github.com/TigreGotico/pyerowid"
-Repository = "https://github.com/TigreGotico/pyerowid"
+Homepage = "https://github.com/LeMetadatarr/pyerowid"
+Repository = "https://github.com/LeMetadatarr/pyerowid"
 
 [tool.setuptools.packages.find]
 where = ["."]
@@ -37,3 +38,6 @@ include = ["pyerowid*"]
 
 [tool.setuptools.dynamic]
 version = {attr = "pyerowid.version.__version__"}
+
+[tool.pytest.ini_options]
+markers = ["live: needs the network (deselected in CI with -m 'not live')"]
