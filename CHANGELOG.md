@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.7a2](https://github.com/LeMetadatarr/pyerowid/tree/0.1.7a2) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.7a1...0.1.7a2)
+
+**Merged pull requests:**
+
+- docs: README, docs index, navigation and agent hints [\#31](https://github.com/LeMetadatarr/pyerowid/pull/31) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.7a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.7a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.6a1...0.1.7a1)
