@@ -146,7 +146,7 @@ if exp:
 
 ## Access notes
 
-The client scrapes Erowid HTML directly. When the live site is blocked or unavailable, the transport layer transparently retries through the Internet Archive (Wayback Machine), so substance catalogs and reports stay readable even during outages.
+The client scrapes Erowid HTML directly. When the live site blocks the client, the transport retries, then reads the Internet Archive (Wayback Machine) copy and sets `archived_at`; say that date to the user. For other failures it uses the archive only with `wayback_fallback`. A request that cannot be answered raises.
 
 ## Speaking the results (accessibility)
 

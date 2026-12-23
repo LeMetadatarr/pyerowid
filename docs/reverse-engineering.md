@@ -54,7 +54,7 @@ report, or a page with an empty `div.title` for deleted / unpublished IDs.
 | `form` | `td.dosechart-form` |
 
 An ID is considered to have no report (returns `None`) when `div.title` is
-absent or empty.
+empty. A page without `div.title` is no report page and raises `ValueError`.
 
 ---
 

@@ -39,7 +39,7 @@ for d in exp.dosage:
 print(exp.text[:300])
 ```
 
-Out-of-range or deleted ids return `None`.
+Out-of-range or deleted ids return `None`. A request that fails raises.
 
 ## 4. Search reports
 

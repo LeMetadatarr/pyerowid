@@ -89,7 +89,11 @@ def test_an_unreadable_chart_is_not_a_missing_report_and_does_not_stop_a_crawl(m
     with pytest.raises(ValueError):
         reports.get_experience(1, transport=site)
     monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 2)
-    assert [r["exp_id"] for r in dataset.iter_experiences(transport=site, delay=0)] == [2]
+    got = []
+    with pytest.raises(dataset.CrawlError, match="1 items failed"):
+        for row in dataset.iter_experiences(transport=site, delay=0):
+            got.append(row["exp_id"])
+    assert got == [2]
     assert "err 1:" in capsys.readouterr().out
 
 

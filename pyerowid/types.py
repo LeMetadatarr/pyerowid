@@ -52,6 +52,7 @@ class Experience:
     age: str = ""
     date: str = ""
     dosage: List[DosageEntry] = field(default_factory=list)
+    archived_at: str = ""  # set when the Internet Archive answered
 
     @property
     def site_id(self) -> str:
@@ -60,6 +61,8 @@ class Experience:
     def to_dict(self) -> Dict[str, Any]:
         d = dataclasses.asdict(self)
         d["site_id"] = self.site_id
+        if not self.archived_at:
+            del d["archived_at"]
         return d
 
 
@@ -121,6 +124,10 @@ class SubstanceInfo:
     family: Optional[str] = None
     genus: Optional[str] = None
     species: Optional[str] = None
+    archived_at: str = ""  # set when the Internet Archive answered
 
     def to_dict(self) -> Dict[str, Any]:
-        return dataclasses.asdict(self)
+        d = dataclasses.asdict(self)
+        if not self.archived_at:
+            del d["archived_at"]
+        return d

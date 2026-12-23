@@ -71,12 +71,16 @@ def extract_experience_text(html: str) -> str:
 def parse_experience(html: str, exp_id: int) -> Optional[Experience]:
     """Parse an ``exp.php?ID=`` page into an :class:`Experience`.
 
-    Returns ``None`` when the page carries no report (deleted / out-of-range id).
+    Returns ``None`` when ``div.title`` is empty (deleted / out-of-range id).
+    A page without ``div.title`` is no report page and raises
+    :class:`ValueError`.
     """
     url = f"{_EXP_BASE}?ID={exp_id}"
     soup = _soup(html)
     title = soup.find("div", {"class": "title"})
-    if not title or not title.get_text().strip():
+    if not title:
+        raise ValueError(f"not a report page: {url}")
+    if not title.get_text().strip():
         return None
 
     exp = Experience(exp_id=int(exp_id), url=url)
@@ -144,19 +148,25 @@ def _parse_dose_chart(table) -> List[DosageEntry]:
 
 
 def parse_categories(html: str) -> List[str]:
-    """Parse the experience category names from the ``exp_list`` page."""
+    """Parse the experience category names from the ``exp_list`` page.
+
+    Raises :class:`ValueError` for a page without them."""
     categories = []
     for sub in html.split("<!-- Start ")[1:]:
         categories.append(sub[:sub.find(" -->")])
+    if not categories:
+        raise ValueError("no categories in the page")
     return categories
 
 
 def parse_substance_list(html: str, base_url: str) -> List[SubstanceListing]:
-    """Parse a category index (``/pharms/`` etc.) into :class:`SubstanceListing`."""
+    """Parse a category index (``/pharms/`` etc.) into :class:`SubstanceListing`.
+
+    Raises :class:`ValueError` for a page without the topic chart."""
     soup = _soup(html)
     table = soup.find("table", {"class": "topic-chart-surround"})
     if not table:
-        return []
+        raise ValueError(f"no topic chart at {base_url}")
     rows = table.find_all("tr", {"class": "topic-surround"})[1:]
     listings: List[SubstanceListing] = []
     for cat in rows:
@@ -230,6 +240,13 @@ def parse_search_page_count(html: str) -> int:
     return int(m.group(1)) if m else 1
 
 
+def parse_search_total(html: str) -> Optional[int]:
+    """The number of reports of a search, from the banner; ``None`` if absent."""
+    banner = _soup(html).find("table", {"class": "results-table"})
+    m = banner and re.search(r"(\d+)\s+reports\s+returned", banner.get_text(), re.I)
+    return int(m.group(1)) if m else None
+
+
 def parse_page(html: str, url: str) -> SubstanceInfo:
     """Parse a substance vault summary page into a :class:`SubstanceInfo`."""
     base_url = url
@@ -238,8 +255,10 @@ def parse_page(html: str, url: str) -> SubstanceInfo:
     soup = _soup(html)
 
     title = soup.find("div", {"class": "title-section"})
+    if not (title and title.get_text().strip()):
+        raise ValueError(f"no summary card at {url}")
     info = SubstanceInfo(
-        name=_line(title).lower() if title else "",
+        name=_line(title).lower(),
         url=base_url,
     )
 

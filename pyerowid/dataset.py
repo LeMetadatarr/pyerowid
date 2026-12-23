@@ -29,7 +29,7 @@ import re
 import time
 from typing import Dict, Iterator, List, Optional, Set, Tuple
 
-from pyerowid._transport import Transport, default_transport
+from pyerowid._transport import BlockedError, Transport, default_transport
 from pyerowid.parse import _ARCHIVE_PREFIX_RE
 from pyerowid.reports import (
     _CATEGORY_BASES,
@@ -40,6 +40,22 @@ from pyerowid.reports import (
 from pyerowid.types import Experience, SubstanceInfo, SubstanceListing
 
 CONFIGS = ("experiences", "substances")
+# a crawl of a site that is down stops after this many failed requests in a row
+_MAX_FAILURES = 50
+
+
+class CrawlError(RuntimeError):
+    """A crawl ended and some items failed. No row was written for them, so the
+    next run asks for them again.
+
+    Attributes:
+        failed: the experience ids, listing URLs and category indexes.
+    """
+
+    def __init__(self, failed: list):
+        super().__init__(f"{len(failed)} items failed and are not written; "
+                         f"run again to retry them: {', '.join(map(str, failed))}")
+        self.failed = failed
 
 
 # ---------------------------------------------------------------------------
@@ -47,7 +63,8 @@ CONFIGS = ("experiences", "substances")
 # ---------------------------------------------------------------------------
 
 def _exp_row(exp: Experience) -> dict:
-    return {
+    archived = {"archived_at": exp.archived_at} if exp.archived_at else {}
+    return {**archived,
         "exp_id": exp.exp_id,
         "url": exp.url,
         "name": exp.name,
@@ -72,7 +89,8 @@ def _exp_row(exp: Experience) -> dict:
 
 
 def _substance_row(info: SubstanceInfo, listing_url: str) -> dict:
-    return {
+    archived = {"archived_at": info.archived_at} if info.archived_at else {}
+    return {**archived,
         "name": info.name,
         "url": info.url,
         "listing_url": listing_url,
@@ -160,6 +178,8 @@ def _read_done_substances(path: str) -> Tuple[Set[str], Set[Tuple[str, str]]]:
                 continue
             try:
                 row = json.loads(line)
+                if row["name"] == "":
+                    continue  # an unreadable page saved as a row: fetch it again
                 if "listing_url" in row:
                     done.add(row["listing_url"])
                 else:
@@ -178,25 +198,46 @@ def iter_experiences(
     transport: Optional[Transport] = None,
     delay: float = 2.0,
     done: Optional[Set[int]] = None,
+    failed: Optional[list] = None,
     verbose: bool = True,
 ) -> Iterator[dict]:
-    """Yield experience rows for IDs 1..MAX_EXPERIENCE_ID, skipping *done* ids."""
+    """Yield experience rows for IDs 1..MAX_EXPERIENCE_ID, skipping *done* ids.
+
+    Ids that fail are added to *failed*. After the last id they raise
+    :class:`CrawlError`.
+    """
     t = transport or default_transport()
     done = done or set()
     todo = [i for i in range(1, MAX_EXPERIENCE_ID + 1) if i not in done]
     if verbose:
         print(f"experiences: {len(todo)} ids to fetch (skipping {len(done)} already done)")
+    failed = [] if failed is None else failed
+    failures = 0
     for exp_id in todo:
+        exp = None
+        # a failed id is not written, so a later run tries it again
         try:
             exp = get_experience(exp_id, transport=t)
-        except ValueError as e:  # not written, so a later run tries again
+            failures = 0
+        except ValueError as e:
+            failed.append(exp_id)
             if verbose:
                 print(f"  err {exp_id}: {e}")
-            exp = None
+        except BlockedError:
+            raise
+        except Exception as e:
+            failures += 1
+            if failures == _MAX_FAILURES:
+                raise
+            failed.append(exp_id)
+            if verbose:
+                print(f"  err {exp_id}: {e}")
         time.sleep(delay)
         if exp is None:
             continue
         yield _exp_row(exp)
+    if failed:
+        raise CrawlError(failed)
 
 
 def iter_substances(
@@ -205,11 +246,14 @@ def iter_substances(
     delay: float = 2.0,
     done: Optional[Set[str]] = None,
     old_pages: Optional[Set[Tuple[str, str]]] = None,
+    failed: Optional[list] = None,
     verbose: bool = True,
 ) -> Iterator[dict]:
     """Yield substance rows for all vault categories, skipping *done* listing URLs.
 
     A page whose ``(url, name)`` is in *old_pages* is fetched but not yielded.
+    Indexes and pages that fail are added to *failed*. After the last category
+    they raise :class:`CrawlError`.
     """
     from pyerowid.reports import _extract_list
 
@@ -219,12 +263,17 @@ def iter_substances(
     if verbose and old_pages:
         print(f"substances: {len(old_pages)} rows have no listing_url; "
               "their pages are fetched again to compare")
+    failed = [] if failed is None else failed
+    failures = 0
     for category in sorted(_CATEGORY_BASES):
         if verbose:
             print(f"substances: fetching category '{category}'")
         try:
             listings: List[SubstanceListing] = _extract_list(category, transport=t)
+        except BlockedError:
+            raise
         except Exception as e:
+            failed.append(f"{category} index")
             if verbose:
                 print(f"  category '{category}' index failed: {e}")
             continue
@@ -235,7 +284,14 @@ def iter_substances(
                 continue
             try:
                 info: SubstanceInfo = parse_substance_page(listing.url, transport=t)
+                failures = 0
+            except BlockedError:
+                raise
             except Exception as e:
+                failures = 0 if isinstance(e, ValueError) else failures + 1
+                if failures == _MAX_FAILURES:
+                    raise
+                failed.append(listing.url)
                 if verbose:
                     print(f"  err {listing.name}: {e}")
                 continue
@@ -244,6 +300,8 @@ def iter_substances(
             if (_page_key(info.url), info.name) in old_pages:
                 continue
             yield _substance_row(info, listing.url)
+    if failed:
+        raise CrawlError(failed)
 
 
 # ---------------------------------------------------------------------------
@@ -263,20 +321,24 @@ def export_jsonl(
 
     Resumable: reads already-collected rows from *path* before crawling.
     Returns the number of **new** rows written this run.
+
+    Raises :class:`CrawlError` when some items failed, also with *verbose* off
+    and when *limit* stopped the crawl. The rows written before stay in *path*.
     """
     if config not in CONFIGS:
         raise ValueError(f"unknown config {config!r}; expected one of {CONFIGS}")
 
     _mend_last_line(path)
+    failed: list = []
     if config == "experiences":
         done_ids = _read_done_exp_ids(path)
         rows = iter_experiences(transport=transport, delay=delay,
-                                done=done_ids, verbose=verbose)
+                                done=done_ids, failed=failed, verbose=verbose)
     else:
         done_urls, old_pages = _read_done_substances(path)
         rows = iter_substances(transport=transport, delay=delay,
                                done=done_urls, old_pages=old_pages,
-                               verbose=verbose)
+                               failed=failed, verbose=verbose)
 
     written = 0
     with open(path, "a", encoding="utf-8") as fh:
@@ -290,18 +352,29 @@ def export_jsonl(
 
     if verbose:
         print(f"wrote {written} new {config} rows -> {path}")
+    if failed:
+        raise CrawlError(failed)
     return written
 
 
 def export_all(out_dir: str, *, transport: Optional[Transport] = None,
                delay: float = 2.0, verbose: bool = True) -> Dict[str, int]:
-    """Export every config into ``{out_dir}/<config>.jsonl``. Returns counts."""
+    """Export every config into ``{out_dir}/<config>.jsonl``. Returns counts.
+
+    Every config is crawled. Then the failed items of all raise one
+    :class:`CrawlError`."""
     os.makedirs(out_dir, exist_ok=True)
     counts: Dict[str, int] = {}
+    failed: list = []
     for config in CONFIGS:
         path = os.path.join(out_dir, f"erowid-{config}.jsonl")
-        counts[config] = export_jsonl(config, path, transport=transport,
-                                      delay=delay, verbose=verbose)
+        try:
+            counts[config] = export_jsonl(config, path, transport=transport,
+                                          delay=delay, verbose=verbose)
+        except CrawlError as e:
+            failed += e.failed
+    if failed:
+        raise CrawlError(failed)
     return counts
 
 

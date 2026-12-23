@@ -46,6 +46,13 @@ The dumper is also installed as the `pyerowid-dump` console script.
 > homelab box with a generous `--delay`, resuming as needed. Never hammer the
 > site from a dev loop.
 
+## Failed items in a JSONL crawl
+
+`export_jsonl` and `export_all` write no row for an item that fails. They go on,
+then raise `CrawlError` with the failed ids and pages. Run the crawl again to
+retry them. A block, or 50 failed requests in a row, stops the crawl at once. A
+row from the Internet Archive has an `archived_at` date.
+
 ## What datasets this client can produce
 
 | Dataset | Source | Shape | Headline fields |

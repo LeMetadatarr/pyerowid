@@ -9,13 +9,13 @@ from __future__ import annotations
 import random
 from typing import List, Optional
 
-from pyerowid._transport import Transport, default_transport
+from pyerowid._transport import ArchivedHTML, Transport, default_transport
 from pyerowid.parse import (
     parse_categories,
     parse_experience,
     parse_page,
     parse_search,
-    parse_search_page_count,
+    parse_search_total,
     parse_substance_list,
 )
 from pyerowid.types import Experience, Report, SubstanceInfo, SubstanceListing
@@ -40,6 +40,8 @@ def _t(transport: Optional[Transport]) -> Transport:
 def get_experience(exp_id: int, *, transport: Optional[Transport] = None) -> Optional[Experience]:
     """Fetch a single experience report by id (``None`` if it has no report).
 
+    A request that fails raises.
+
     A report whose dose chart cannot be read row by row raises
     :class:`ValueError`.
 
@@ -49,11 +51,11 @@ def get_experience(exp_id: int, *, transport: Optional[Transport] = None) -> Opt
         exp = pyerowid.get_experience(1)
         print(exp.name, exp.substance, exp.year)
     """
-    try:
-        html = _t(transport).get_html("/experiences/exp.php", ID=exp_id)
-    except Exception:
-        return None
-    return parse_experience(html, int(exp_id))
+    html = _t(transport).get_html("/experiences/exp.php", ID=exp_id)
+    exp = parse_experience(html, int(exp_id))
+    if exp and isinstance(html, ArchivedHTML):
+        exp.archived_at = html.archived_at
+    return exp
 
 
 def get_categories(*, transport: Optional[Transport] = None) -> List[str]:
@@ -107,7 +109,11 @@ def parse_substance_page(url: str, *, transport: Optional[Transport] = None) -> 
             "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml")
         print(info.name, info.other_names)
     """
-    return parse_page(_t(transport).get_html(url), url)
+    html = _t(transport).get_html(url)
+    info = parse_page(html, url)
+    if isinstance(html, ArchivedHTML):
+        info.archived_at = html.archived_at
+    return info
 
 
 def random_experience(*, transport: Optional[Transport] = None,
@@ -161,8 +167,10 @@ def search_reports(search_term: str, order: str = "substance", *,
         params["OldSort"] = order
     if start:
         params["Start"] = start
-        params["Max"] = page_size
+    params["Max"] = page_size
     html = _t(transport).get_html("/experiences/exp.cgi", **params)
+    if parse_search_total(html) is None and "exp-list-table" not in html:
+        raise RuntimeError(f"search {search_term!r}: not a search page")
     return parse_search(html)
 
 
@@ -172,14 +180,18 @@ def search_all_reports(search_term: str, order: str = "substance", *,
                        transport: Optional[Transport] = None) -> List[Report]:
     """Search experience reports for *search_term*, auto-paginating all pages.
 
-    Fetches the first page, reads the total page count from the ``results-table``
-    banner, then fetches subsequent pages until exhausted or *max_pages* is
-    reached.
+    Asks for pages until it has as many rows as the ``results-table`` banner
+    counts, so each report comes once, also when the site gives shorter pages
+    than *page_size*.
 
     Args:
         order:      Sort order (same values as :func:`search_reports`).
         page_size:  Results per page (server ``Max``); default 100.
         max_pages:  Stop after this many pages (``None`` = no cap).
+
+    Raises:
+        RuntimeError: a reply is not a search page, or the pages end, or
+            repeat, before the counted number.
 
     Example::
 
@@ -187,29 +199,40 @@ def search_all_reports(search_term: str, order: str = "substance", *,
         # All LSD reports — may be thousands; use max_pages for sampling
         all_reports = pyerowid.search_all_reports("LSD", max_pages=3)
     """
+    if page_size < 1:
+        raise ValueError("page_size must be at least 1")
     t = _t(transport)
-    params: dict = {"Str": search_term}
+    params: dict = {"Str": search_term, "Max": page_size}
     if order in _SORT_MAP:
         params["OldSort"] = _SORT_MAP[order]
     elif order is not None:
         params["OldSort"] = order
 
-    # First page (no Start/Max → server uses its own default)
-    html = t.get_html("/experiences/exp.cgi", **params)
-    results = parse_search(html)
-    total_pages = parse_search_page_count(html)
-
-    if max_pages is not None:
-        total_pages = min(total_pages, max_pages)
-
-    # Subsequent pages
-    for page_num in range(1, total_pages):
-        page_params = dict(params)
-        page_params["Start"] = page_num * page_size
-        page_params["Max"] = page_size
-        html = t.get_html("/experiences/exp.cgi", **page_params)
-        results.extend(parse_search(html))
-
+    results: List[Report] = []
+    seen: set = set()
+    start = pages = 0
+    total = None
+    while max_pages is None or pages < max_pages:
+        html = t.get_html("/experiences/exp.cgi", **params, **({"Start": start} if start else {}))
+        page = parse_search(html)
+        counted = parse_search_total(html)
+        total = total if counted is None else counted
+        if total is None and "exp-list-table" not in html:
+            raise RuntimeError(f"search {search_term!r}: not a search page at {start}")
+        new = [r for r in page if r.exp_id not in seen]
+        if page and not new:
+            raise RuntimeError(f"search {search_term!r}: the site gave the same reports again at {start}")
+        seen.update(r.exp_id for r in new)
+        results.extend(new)
+        start += len(page)
+        pages += 1
+        if total is None:
+            if len(page) < page_size:
+                break
+        elif start >= total:
+            break
+        elif not page:
+            raise RuntimeError(f"search {search_term!r}: {start} of {total} reports, then an empty page")
     return results
 
 
