@@ -1,87 +1,55 @@
-# Advanced usage
+# Transport
+<!-- agent-hint
+covers: modes, pause, blocks, parsers
+source: pyerowid/_transport.py, pyerowid/parse.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: api.md
+-->
 
-## Transport
+Requests go through a `CloudflareSession` of [unblock_requests](https://github.com/TigreGotico/unblock_requests).
 
-Every fetch routes through the org HTTP transport
-[`unblock_requests`](https://github.com/LeMetadatarr/unblock_requests). Its `CloudflareSession`
-is a drop-in `requests.Session` subclass that picks how a page is fetched and
-can fall back to the Internet Archive. `pyerowid._transport.Transport` wraps it
-with the `PYEROWID_*` env namespace and `BASE = https://erowid.org`.
+## Modes
 
-### Transport modes
+| Mode | Effect |
+| :--- | :--- |
+| `curl_cffi` | the default. It needs the extra `stealth`, and uses `requests` without it |
+| `requests` | plain `requests` |
+| `flaresolverr` | through a FlareSolverr server |
+| `wayback` | no request to Erowid. The page comes from the Internet Archive |
 
-`PYEROWID_TRANSPORT` selects how pages are fetched:
+A server address alone selects `flaresolverr`.
 
-| Value | Behavior |
-|---|---|
-| *(unset)* / `curl_cffi` | Live fetch with Chrome TLS impersonation. This is the default and needs the `stealth` extra. |
-| `requests` | Live fetch with plain `requests`. |
-| `wayback` | **Do not touch the live site.** Fetch the latest snapshot from the Internet Archive. |
-| `flaresolverr` | Fetch through a FlareSolverr proxy (a headless browser) and return **live** HTML. |
-
-```bash
-export PYEROWID_TRANSPORT=requests   # or: curl_cffi (default), wayback, flaresolverr
-```
-
-### Configure in code (no env vars)
-
-Every knob is also a constructor kwarg on the `Erowid` client (and on
-`Transport`). Explicit kwargs always win over the environment:
-
-```python
+```py
 import pyerowid
 
-# FlareSolverr (live): setting the URL selects the flaresolverr transport
 client = pyerowid.Erowid(flaresolverr_url="http://localhost:8191")
+archive = pyerowid.Erowid(wayback=True)
+both = pyerowid.Erowid(wayback_fallback=True)   # the archive after a failure
 
-# Force the Internet Archive
-archived = pyerowid.Erowid(wayback=True)            # == transport="wayback"
-
-# Try live first, fall back to the archive
-resilient = pyerowid.Erowid(wayback_fallback=True)
-
-# Or build a Transport yourself and pass it to the functions
-from pyerowid import Transport
-t = Transport(mode="flaresolverr", flaresolverr_url="http://localhost:8191",
-              flaresolverr_timeout_ms=90000)
-pyerowid.get_experience(1, transport=t)
+transport = pyerowid.Transport(mode="requests", delay=5.0)
+pyerowid.get_experience(1, transport=transport)
 ```
 
-Env fallbacks (prefix `PYEROWID`): `PYEROWID_TRANSPORT`,
-`PYEROWID_FLARESOLVERR_URL`, `PYEROWID_FLARESOLVERR_TIMEOUT` (ms),
-`PYEROWID_WAYBACK_FALLBACK`.
+`Transport` takes `mode`, `flaresolverr_url`, `flaresolverr_timeout_ms`, `wayback_fallback` and `delay`, all by name. An argument wins over the environment.
 
-## Politeness
+| Variable | Value |
+| :--- | :--- |
+| `PYEROWID_TRANSPORT` | a mode |
+| `PYEROWID_FLARESOLVERR_URL` | the server address |
+| `PYEROWID_FLARESOLVERR_TIMEOUT` | time for one solve in ms, 60000 |
+| `PYEROWID_WAYBACK_FALLBACK` | `1` reads the archive after a failure |
+| `PYEROWID_DELAY` | seconds between requests, 2 |
+| `PYEROWID_BLOCK_RETRIES` | retries after a block page, 3 |
+| `PYEROWID_BLOCK_BACKOFF` | first sleep before a retry in seconds, 5 |
 
-Erowid is a small, donation-funded harm-reduction nonprofit. Be a good guest.
-Reuse one session (the default transport, or one `Erowid` client) and throttle:
+## Blocks
 
-```python
-import time, pyerowid
-client = pyerowid.Erowid()
-for exp_id in range(1, 50):
-    exp = client.get_experience(exp_id)
-    if exp:
-        ...
-    time.sleep(1)
-```
+Erowid can block an address with a page that has status 200. The transport knows this page by its text. It then doubles the pause, up to 30 seconds, and tries again. The sleep before each retry doubles too. When the block stays, it reads the latest archive copy, also without `PYEROWID_WAYBACK_FALLBACK`, and writes a warning to the log. An archive copy can be old. `archived_at` of a report or a summary page holds its date.
 
-The corpus dumper (`pyerowid.dataset`) already reuses one transport and sleeps
-`delay` seconds between fetches. See [dataset.md](dataset.md).
+## Parse a page that you have
 
-## Parsing offline
-
-The functions in `pyerowid.parse` take a raw HTML string and need no network,
-so you can fetch the HTML however you like and parse it:
-
-```python
-from pyerowid.parse import parse_experience, parse_search, parse_substance_list, parse_page
-exp     = parse_experience(open("exp.html").read(), 1)
-reports = parse_search(open("search.html").read())
-pharms  = parse_substance_list(open("pharms.html").read(), "https://erowid.org/pharms/")
-info    = parse_page(open("acetaminophen.html").read(),
-                     "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml")
-```
+The functions of `pyerowid.parse` take HTML text and send nothing: `parse_experience(html, exp_id)`, `parse_search(html)`, `parse_search_total(html)`, `parse_substance_list(html, base_url)`, `parse_page(html, url)` and `parse_categories(html)`.
 
 ---
-[← API reference](api.md) · [Home](../README.md) · [Dataset →](dataset.md)
+[← Prev](api.md) · [Home](index.md) · [Next →](dataset.md)

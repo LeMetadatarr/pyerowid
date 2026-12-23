@@ -1,4 +1,11 @@
-# Reverse-engineered interface: erowid.org
+# Site interface: erowid.org
+<!-- agent-hint
+covers: addresses, query parameters, page fields
+source: pyerowid/reports.py, pyerowid/parse.py
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: api.md
+-->
 
 Erowid publishes no JSON API. The structured data returned by `pyerowid` is
 recovered entirely from the site's own server-side query endpoints and the HTML
@@ -6,8 +13,6 @@ they emit. This document records every endpoint used, the query parameters the
 server accepts, how result sets are navigated, and the fields extracted from each
 page type, grounded strictly in the source code (`pyerowid/reports.py`,
 `pyerowid/parse.py`).
-
----
 
 ## Endpoints
 
@@ -37,10 +42,10 @@ report, or a page with an empty `div.title` for deleted / unpublished IDs.
 | `author` | `div.author` text |
 | `substance` | `div.substance` text (lowercased, `/` becomes `, `) |
 | `text` | Content between `<!-- Start Body -->` / `<!-- End Body -->` comments, `<br>` → newline |
-| `year` | First line of `table.footdata` text, prefix `exp year:` stripped |
-| `gender` | Second line of `table.footdata`, prefix `gender:` stripped |
-| `age` | Third line of `table.footdata`, prefix `age at time of experience:` stripped |
-| `date` | Fourth line of `table.footdata`, prefix `published:` stripped, `views:` suffix dropped |
+| `year` | the `table.footdata` cell that starts with `exp year:` |
+| `gender` | the cell that starts with `gender:` |
+| `age` | the cell that starts with `age at time of experience:` |
+| `date` | the cell that starts with `published:`, without `views:` |
 | `dosage` | Rows of `table.dosechart`, one `DosageEntry` per row (see below) |
 
 **`DosageEntry` fields** (one per dose-chart row):
@@ -55,8 +60,6 @@ report, or a page with an empty `div.title` for deleted / unpublished IDs.
 
 An ID is considered to have no report (returns `None`) when `div.title` is
 empty. A page without `div.title` is no report page and raises `ValueError`.
-
----
 
 ### 2. Full-text search: `GET /experiences/exp.cgi`
 
@@ -93,7 +96,7 @@ query parameters:
 When `Start`/`Max` are omitted the server returns its own default page. A
 `table.results-table` in the response carries a banner like *"Page 1 of 3 /
 232 reports returned"*. The page count is parsed by
-`parse_search_page_count`. Additional parameters observed in pagination links:
+`parse_search_page_count`. `search_all_reports` uses the number of reports, from `parse_search_total`. Additional parameters observed in pagination links:
 
 | Parameter | Observed value | Effect |
 |---|---|---|
@@ -124,8 +127,6 @@ then any `<tr>` with an `ID=` link as fallback).
 https://erowid.org/experiences/exp.cgi?Str=LSD&OldSort=PDD
 ```
 
----
-
 ### 3. Category index pages: `GET /{category}/`
 
 The vault index for each substance category. These are standard CMS pages, not
@@ -153,15 +154,11 @@ be parsed reliably.
 Rows are `tr.topic-surround` inside `table.topic-chart-surround`. The first
 row is a header and is skipped.
 
----
-
 ### 4. Experience-category list: `GET /experiences/exp_list.shtml`
 
 A static overview page listing experience-report categories. Categories are
 extracted from HTML comments of the form `<!-- Start <Category Name> -->`.
 Used by `get_categories()`.
-
----
 
 ### 5. Substance vault summary pages: `GET /{category}/{slug}/{slug}.shtml`
 
@@ -185,15 +182,9 @@ static HTML files, not query endpoints.
 | `species` | `div.fgs-row[2] div.species` | plants, animals |
 | `uses` | `div.sum-uses` | herbs only |
 
----
-
 ## Caveats
 
-All parsing is HTML-structure-dependent. Erowid is a manually maintained
-site, so markup can be inconsistent between pages, especially older entries.
-Missing `div.title`, absent `table.footdata` rows, or a missing dose chart
-are handled gracefully (fields default to empty strings or empty lists). The
-ID space is sparse: many IDs in the 1 to 111,451 range return empty pages.
+All parsing depends on the HTML of the site, and older pages can differ. A missing `table.footdata` or dose chart leaves the fields empty. A page without `div.title` raises `ValueError`.
 
 ---
-[← Dataset](dataset.md) · [Home](../README.md)
+[← Prev](dataset.md) · [Home](index.md)
