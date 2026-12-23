@@ -20,6 +20,7 @@ Verified against the live markup:
 from __future__ import annotations
 
 import re
+from itertools import islice
 from typing import List, Optional
 from urllib.parse import urljoin
 
@@ -43,19 +44,21 @@ _ARCHIVE_PREFIX_RE = re.compile(r"^(?:https?://web\.archive\.org)?/web/\d+[a-z_]
 
 def _soup(html: str) -> BeautifulSoup:
     """Parse *html* with a line break where a browser breaks the line, so that
-    ``get_text`` never joins two words or two numbers. A raised number keeps
-    apart from the number before it: "1 1/2" for a fraction, else "10^6"."""
+    ``get_text`` never joins two words or two numbers. A fraction in small type
+    keeps apart from the number before it, "1 1/2", and a raised number is a
+    power, "10^6"."""
     soup = BeautifulSoup(html, "html.parser")
     for comment in soup(string=lambda node: isinstance(node, Comment)):
         comment.extract()
     soup.smooth()
-    for tag in soup("sup"):
+    for tag in soup(["sup", "sub", "small"]):
         text = tag.get_text().strip()
         after = tag.next_sibling
         gap = after if isinstance(after, str) and not after.strip() else None
         low = gap.next_sibling if gap is not None else after
         # "<sup>1</sup><sub>2</sub>" is a half written without its slash
-        if text.isdigit() and getattr(low, "name", None) == "sub" and low.get_text().strip().isdigit():
+        if (tag.name == "sup" and text.isdigit() and getattr(low, "name", None) == "sub"
+                and low.get_text().strip().isdigit()):
             if gap is not None:
                 gap.extract()
             tag.insert_after("/")
@@ -64,9 +67,15 @@ def _soup(html: str) -> BeautifulSoup:
         if not (before and before.rstrip()[-1:].isdigit()):
             continue
         slash = isinstance(after, str) and after.lstrip()[:1] in ("/", "\u2044")
-        if _FRACTION_RE.fullmatch(text) or (slash and text.isdigit()):
+        # the rest of the fraction can sit in other tags: "1/" "2", or "1" "/" "2"
+        rest = (string.strip() for string in tag.find_all_next(string=True)
+                if string.strip() and all(parent is not tag for parent in string.parents))
+        rest = "".join(islice(rest, 2))
+        split = ((text.endswith(("/", "\u2044")) or rest.startswith(("/", "\u2044")))
+                 and _FRACTION_RE.match(text + rest))
+        if _FRACTION_RE.fullmatch(text) or (slash and text.isdigit()) or split:
             tag.insert_before(" ")
-        elif _POWER_RE.fullmatch(text):
+        elif tag.name == "sup" and _POWER_RE.fullmatch(text):
             tag.insert_before("^")
     for tag in soup(["blockquote", "br", "center", "dd", "div", "dt", "h1", "h2", "h3",
                      "h4", "h5", "h6", "hr", "li", "p", "td", "tr"]):
