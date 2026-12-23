@@ -50,7 +50,7 @@ A transport of your own gives the page. This page is made up.
 import pyerowid
 
 PAGE = ('<div class="title">A Made-Up Report</div>'
-        '<div class="substance">Caffeine / Water</div>'
+        '<div class="substance">Caffeine</div>'
         '<table class="footdata"><tr><td>Exp Year: 2001</td></tr></table>'
         '<!-- Start Body -->One cup.<br>Nothing more.<!-- End Body -->')
 
@@ -66,7 +66,7 @@ print(report.text)
 ```
 
 ```text
-A Made-Up Report / caffeine ,  water / 2001
+A Made-Up Report / caffeine / 2001
 One cup.
 Nothing more.
 ```
