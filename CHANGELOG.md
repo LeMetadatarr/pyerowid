@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.5a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.5a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.4a1...0.1.5a1)
+
+**Merged pull requests:**
+
+- fix: raise for failed and unreadable pages and read all search pages [\#20](https://github.com/LeMetadatarr/pyerowid/pull/20) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.4a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.4a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.3a1...0.1.4a1)
