@@ -1,104 +1,93 @@
 # pyerowid
+<!-- agent-hint
+covers: what the package does, install, one example, links
+source: pyerowid/__init__.py, pyerowid/reports.py, pyproject.toml
+generated: no
+verify: python ../.github/scripts/check_examples.py
+see: docs/index.md
+-->
 
-Typed Python client for [Erowid](https://erowid.org), the harm-reduction
-reference library of psychoactive-substance information and first-person
-experience reports. It also includes a markdown corpus dumper for downstream
-NLP.
+pyerowid reads [Erowid](https://erowid.org), a reference site on psychoactive substances. It gives experience reports, the search of the reports, the vault lists and the summary pages of substances. It can write reports and substance pages to JSON Lines files.
 
-The client scrapes the site's HTML into clean dataclasses. Use it to read
-experience reports, search them, browse the substance vaults (pharms,
-chemicals, plants, herbs, smarts, animals), parse substance summary pages,
-and dump a resumable markdown corpus.
-
-> Erowid is a small, donation-funded nonprofit. Use this client for
-> **harm-reduction and research** only. Be a polite guest: reuse a session
-> and throttle your requests.
+Erowid is a small non-profit. Use this client for harm reduction and research, and keep the pause between requests.
 
 ## Install
 
+Python 3.11 or later. The package is not on PyPI.
+
 ```bash
-pip install pyerowid
-pip install pyerowid[stealth]   # adds curl-cffi TLS impersonation (recommended)
-pip install pyerowid[test]      # adds pytest
+git clone https://github.com/LeMetadatarr/pyerowid
+cd pyerowid
+uv venv
+source .venv/bin/activate
+uv pip install --prerelease=allow ".[stealth]"
 ```
 
-All HTTP traffic routes through the org transport
-[`unblock_requests`](https://github.com/LeMetadatarr/unblock_requests), a drop-in
-`requests.Session` subclass. Pick the fetch mode with `PYEROWID_TRANSPORT`
-(`curl_cffi` default, `requests`, `wayback`, `flaresolverr`). See
-[docs/advanced.md](docs/advanced.md) for details.
+The extra `stealth` adds `curl_cffi`.
 
-## 30-second tour
+## Use
+
+This code sends requests to Erowid.
+
+```py
+import pyerowid
+
+report = pyerowid.get_experience(1)
+if report:
+    print(report.name, report.substance, report.year)
+
+for row in pyerowid.search_reports("LSD", order="recent")[:5]:
+    print(row.exp_id, row.substance, row.name)
+```
+
+When the site answers with its block page and the retries end, the library reads a copy from the Internet Archive. The result then has its date in `archived_at`.
+
+## Without the network
+
+A transport of your own gives the page. This page is made up.
 
 ```python
 import pyerowid
 
-# A single experience report
-exp = pyerowid.get_experience(1)
-print(exp.name, "-", exp.substance, "-", exp.year)
-for d in exp.dosage:
-    print(d.time, d.amount, d.method, d.substance)
-print(exp.text[:300])
+PAGE = ('<div class="title">A Made-Up Report</div>'
+        '<div class="substance">Caffeine / Water</div>'
+        '<table class="footdata"><tr><td>Exp Year: 2001</td></tr></table>'
+        '<!-- Start Body -->One cup.<br>Nothing more.<!-- End Body -->')
 
-# Search reports
-for r in pyerowid.search_reports("LSD", order="recent")[:5]:
-    print(r.exp_id, r.substance, r.name)
 
-# Browse a substance vault
-for s in pyerowid.get_pharms()[:5]:
-    print(s.name, "-", s.effects)
+class MadeUp:
+    def get_html(self, path, **params):
+        return PAGE
 
-# A substance summary page
-info = pyerowid.parse_substance_page(
-    "https://erowid.org/pharms/acetaminophen/acetaminophen.shtml")
-print(info.name, info.other_names, info.chem_name)
+
+report = pyerowid.get_experience(1, transport=MadeUp())
+print(report.name, "/", report.substance, "/", report.year)
+print(report.text)
 ```
 
-## What you can fetch
-
-| Function | Returns | Source |
-|---|---|---|
-| `get_experience(id)` | `Optional[Experience]` | `exp.php?ID=` |
-| `search_reports("LSD")` | `List[Report]` | `exp.cgi` |
-| `random_experience()` | `Optional[Experience]` | random id |
-| `get_categories()` | `List[str]` | `exp_list.shtml` |
-| `get_pharms()` / `get_chemicals()` / `get_plants()` / `get_herbs()` / `get_smarts()` / `get_animals()` | `List[SubstanceListing]` | the vault indexes |
-| `parse_substance_page(url)` | `SubstanceInfo` | a vault `*.shtml` page |
-
-The high-level `pyerowid.Erowid` client mirrors these as methods over a
-configured transport.
-
-## Markdown corpus dumper
-
-`pyerowid.dataset` writes one markdown file per item (YAML front-matter plus
-body). It is resumable and polite:
-
-```bash
-python -m pyerowid.dataset --out corpus --search LSD --limit 10
-python -m pyerowid.dataset --out corpus --substances pharms --max-substances 5
+```text
+A Made-Up Report / caffeine ,  water / 2001
+One cup.
+Nothing more.
 ```
-
-A full crawl (100k+ experience ids) is a **homelab job**. Validate on a small
-sample first. See [docs/dataset.md](docs/dataset.md) for the corpus format,
-the ML task roadmap (substance NER, classification, RAG, summarization), and
-the Hugging Face publishing and legality notes.
 
 ## Documentation
 
-Start with **[docs/quickstart.md](docs/quickstart.md)**, then:
+| Page | Content |
+| :--- | :--- |
+| [Index](docs/index.md) | The reading order |
+| [Quickstart](docs/quickstart.md) | First calls |
+| [Reference](docs/api.md) | Functions, models, errors |
+| [Transport](docs/advanced.md) | Modes, pause, blocks, parsers |
+| [Dataset](docs/dataset.md) | JSON Lines files and the command |
+| [Site interface](docs/reverse-engineering.md) | Addresses and page fields |
 
-- [docs/api.md](docs/api.md): every function and model field
-- [docs/advanced.md](docs/advanced.md): transport modes, politeness, errors
-- [docs/dataset.md](docs/dataset.md): the corpus dumper and ML/dataset roadmap
-- [docs/reverse-engineering.md](docs/reverse-engineering.md): every endpoint used, query parameters, and parsed fields
+[`examples/`](examples/) has numbered scripts.
 
-Runnable, numbered scripts live in [examples/](examples/).
+## Terms
 
-## Related projects
+You are responsible for the terms of Erowid.
 
-- [unblock_requests](https://github.com/LeMetadatarr/unblock_requests): the
-  `requests.Session` subclass this client's transport is built on.
-- [pypsychonaut](https://github.com/LeMetadatarr/pypsychonaut): the same
-  typed-client-plus-corpus-dumper pattern for PsychonautWiki.
-- [pytripsit](https://github.com/LeMetadatarr/pytripsit): TripSit drug
-  factsheets and interaction matrix client, another harm-reduction source.
+## Licence
+
+Apache-2.0.
