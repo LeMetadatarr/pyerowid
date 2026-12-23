@@ -187,7 +187,12 @@ def iter_experiences(
     if verbose:
         print(f"experiences: {len(todo)} ids to fetch (skipping {len(done)} already done)")
     for exp_id in todo:
-        exp = get_experience(exp_id, transport=t)
+        try:
+            exp = get_experience(exp_id, transport=t)
+        except ValueError as e:  # not written, so a later run tries again
+            if verbose:
+                print(f"  err {exp_id}: {e}")
+            exp = None
         time.sleep(delay)
         if exp is None:
             continue
