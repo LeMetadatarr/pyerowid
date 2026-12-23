@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.1.7a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.7a1) (2026-12-23)
+
+[Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.6a1...0.1.7a1)
+
+**Merged pull requests:**
+
+- fix: keep a wrapped fraction apart from the number before it [\#28](https://github.com/LeMetadatarr/pyerowid/pull/28) ([openvoiceos-bot](https://github.com/openvoiceos-bot))
+
 ## [0.1.6a1](https://github.com/LeMetadatarr/pyerowid/tree/0.1.6a1) (2026-12-23)
 
 [Full Changelog](https://github.com/LeMetadatarr/pyerowid/compare/0.1.5a2...0.1.6a1)
