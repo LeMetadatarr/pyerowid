@@ -71,12 +71,16 @@ def extract_experience_text(html: str) -> str:
 def parse_experience(html: str, exp_id: int) -> Optional[Experience]:
     """Parse an ``exp.php?ID=`` page into an :class:`Experience`.
 
-    Returns ``None`` when the page carries no report (deleted / out-of-range id).
+    Returns ``None`` when ``div.title`` is empty (deleted / out-of-range id).
+    A page without ``div.title`` is no report page and raises
+    :class:`ValueError`.
     """
     url = f"{_EXP_BASE}?ID={exp_id}"
     soup = _soup(html)
     title = soup.find("div", {"class": "title"})
-    if not title or not title.get_text().strip():
+    if not title:
+        raise ValueError(f"not a report page: {url}")
+    if not title.get_text().strip():
         return None
 
     exp = Experience(exp_id=int(exp_id), url=url)
@@ -144,10 +148,14 @@ def _parse_dose_chart(table) -> List[DosageEntry]:
 
 
 def parse_categories(html: str) -> List[str]:
-    """Parse the experience category names from the ``exp_list`` page."""
+    """Parse the experience category names from the ``exp_list`` page.
+
+    Raises :class:`ValueError` for a page without them."""
     categories = []
     for sub in html.split("<!-- Start ")[1:]:
         categories.append(sub[:sub.find(" -->")])
+    if not categories:
+        raise ValueError("no categories in the page")
     return categories
 
 

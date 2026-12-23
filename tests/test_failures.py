@@ -70,7 +70,7 @@ class Pages:
 def test_a_failed_request_is_not_a_missing_report():
     with pytest.raises(OSError):
         reports.get_experience(1, transport=Pages(lambda _: OSError("HTTP 500")))
-    assert reports.get_experience(1, transport=Pages(lambda _: "<html></html>")) is None
+    assert reports.get_experience(1, transport=Pages(lambda _: "<div class='title'> </div>")) is None
 
 
 @pytest.mark.parametrize("page", ["<html><title>Error</title></html>", "<div class='title-section'> </div>"])
@@ -241,3 +241,22 @@ def test_a_search_that_gets_an_error_page_raises(page):
 
     with pytest.raises(RuntimeError):
         reports.search_all_reports("x", transport=Site())
+
+
+ERROR_PAGE = "<html><title>500 Server Error</title></html>"
+
+
+def test_an_error_page_is_no_missing_report(monkeypatch, tmp_path):
+    for read in (lambda s: reports.get_experience(1, transport=s),
+                 lambda s: reports.get_categories(transport=s),
+                 lambda s: reports.search_reports("x", transport=s)):
+        class Site:
+            def get_html(self, path, **params):
+                return ERROR_PAGE
+
+        with pytest.raises((ValueError, RuntimeError)):
+            read(Site())
+    monkeypatch.setattr(dataset, "MAX_EXPERIENCE_ID", 3)
+    with pytest.raises(dataset.CrawlError):
+        dataset.export_jsonl("experiences", str(tmp_path / "e.jsonl"),
+                             transport=Pages(lambda _: ERROR_PAGE), delay=0, verbose=False)

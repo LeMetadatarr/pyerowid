@@ -169,6 +169,8 @@ def search_reports(search_term: str, order: str = "substance", *,
         params["Start"] = start
     params["Max"] = page_size
     html = _t(transport).get_html("/experiences/exp.cgi", **params)
+    if parse_search_total(html) is None and "exp-list-table" not in html:
+        raise RuntimeError(f"search {search_term!r}: not a search page")
     return parse_search(html)
 
 

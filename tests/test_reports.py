@@ -29,7 +29,7 @@ def test_search_reports_start_adds_params(monkeypatch):
     class FakeTransport:
         def get_html(self, path, **params):
             captured.update(params)
-            return "<html></html>"
+            return "<table class='exp-list-table'></table>"
 
     search_reports("LSD", start=100, page_size=50, transport=FakeTransport())
     assert captured.get("Start") == 100
@@ -43,7 +43,7 @@ def test_search_reports_no_start_sends_the_page_size_only(monkeypatch):
     class FakeTransport:
         def get_html(self, path, **params):
             captured.update(params)
-            return "<html></html>"
+            return "<table class='exp-list-table'></table>"
 
     search_reports("LSD", transport=FakeTransport())
     assert "Start" not in captured

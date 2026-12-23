@@ -68,6 +68,7 @@ from. It is `""` for a live page, and `to_dict()` and the dataset rows omit it.
 | Situation | What happens |
 |---|---|
 | Out-of-range / deleted experience id | `get_experience` returns `None` |
+| Page that is no report, category list or search page | `ValueError` from `get_experience` and `get_categories`, `RuntimeError` from the searches |
 | Bad transport mode | `ValueError` |
 | Network / non-2xx | underlying HTTP error propagates, from `get_experience` also |
 | Block page persists and the archive has no copy | `pyerowid.BlockedError` |
