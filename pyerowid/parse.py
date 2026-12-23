@@ -23,7 +23,7 @@ import re
 from typing import List, Optional
 from urllib.parse import urljoin
 
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, Comment
 
 from pyerowid.types import (
     DosageEntry,
@@ -35,17 +35,43 @@ from pyerowid.types import (
 
 _EXP_BASE = "https://erowid.org/experiences/exp.php"
 _ID_RE = re.compile(r"ID=(\d+)", re.I)
+_FRACTION_RE = re.compile(r"\d+\s*[/\u2044]\s*\d+")
+_POWER_RE = re.compile(r"[+\-\u2212]?\d+")
 # An archived page prefixes its absolute links with the time of the snapshot.
 _ARCHIVE_PREFIX_RE = re.compile(r"^(?:https?://web\.archive\.org)?/web/\d+[a-z_]*/")
 
 
 def _soup(html: str) -> BeautifulSoup:
     """Parse *html* with a line break where a browser breaks the line, so that
-    ``get_text`` never joins two words or two numbers."""
+    ``get_text`` never joins two words or two numbers. A raised number keeps
+    apart from the number before it: "1 1/2" for a fraction, else "10^6"."""
     soup = BeautifulSoup(html, "html.parser")
-    for tag in soup(["br", "div", "li", "p", "td", "tr"]):
+    for comment in soup(string=lambda node: isinstance(node, Comment)):
+        comment.extract()
+    soup.smooth()
+    for tag in soup("sup"):
+        text = tag.get_text().strip()
+        after = tag.next_sibling
+        gap = after if isinstance(after, str) and not after.strip() else None
+        low = gap.next_sibling if gap is not None else after
+        # "<sup>1</sup><sub>2</sub>" is a half written without its slash
+        if text.isdigit() and getattr(low, "name", None) == "sub" and low.get_text().strip().isdigit():
+            if gap is not None:
+                gap.extract()
+            tag.insert_after("/")
+            after = tag.next_sibling
+        before = tag.find_previous(string=True)
+        if not (before and before.rstrip()[-1:].isdigit()):
+            continue
+        slash = isinstance(after, str) and after.lstrip()[:1] in ("/", "\u2044")
+        if _FRACTION_RE.fullmatch(text) or (slash and text.isdigit()):
+            tag.insert_before(" ")
+        elif _POWER_RE.fullmatch(text):
+            tag.insert_before("^")
+    for tag in soup(["blockquote", "br", "center", "dd", "div", "dt", "h1", "h2", "h3",
+                     "h4", "h5", "h6", "hr", "li", "p", "td", "tr"]):
         tag.insert_before("\n")
-        if tag.name != "br":
+        if tag.name not in ("br", "hr"):
             tag.append("\n")
     return soup
 
