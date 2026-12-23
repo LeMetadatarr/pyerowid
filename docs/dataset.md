@@ -1,50 +1,46 @@
-# Datasets, the markdown corpus dumper, and the ML roadmap
+# Datasets and the ML roadmap
 
-This client produces a **markdown corpus**: one file per item, with YAML
-front-matter (metadata) and a body. That format works well for RAG
-ingestion, fine-tuning pipelines, and human review alike.
+`pyerowid.dataset` writes JSON Lines files, one row on each line. It has two
+configs:
 
-## The dumper
+| Config | One row per | Read from |
+|---|---|---|
+| `experiences` | experience report | the ids 1 to `pyerowid.reports.MAX_EXPERIENCE_ID` |
+| `substances` | vault page | the indexes of all vault categories |
 
-`pyerowid.dataset` crawls Erowid and writes markdown into an output folder:
-
-```
-corpus/
-  experiences/<exp_id>.md     # title, author, substance, dose, year, body
-  substances/<slug>.md        # vault summary: names, chem name, effects, description
-```
-
-It is **resumable** (an existing file is skipped, so a crawl can be stopped
-and resumed) and **polite** (one shared `Transport`/session, with a `delay`
-between fetches).
+It is **resumable**: a run reads the file and does not write a row that the file
+holds. It waits `delay` seconds between fetches, 2.0 by default.
 
 ### Library
 
-```python
-import pyerowid
+These calls reach erowid.org. A call without `limit` is a complete crawl.
+
+```py
 from pyerowid import dataset
 
-dataset.dump_experiences("corpus", [1, 2, 14], delay=1.0)
-dataset.dump_search("corpus", "LSD", limit=20, order="recent", delay=1.0)
-dataset.dump_substances("corpus", pyerowid.get_pharms(), delay=1.0)
+dataset.export_jsonl("experiences", "experiences.jsonl", limit=20)
+dataset.export_jsonl("substances", "substances.jsonl", limit=5)
+dataset.export_all("erowid_dataset")   # a complete crawl of both configs
 ```
+
+`export_jsonl` returns the number of new rows. `export_all` writes
+`erowid-experiences.jsonl` and `erowid-substances.jsonl` into the folder and
+returns the counts. `iter_experiences` and `iter_substances` yield the rows
+without a file. No call takes a list of ids or a search term.
 
 ### CLI
 
 ```bash
-python -m pyerowid.dataset --out corpus --experiences 5          # ids 1..5
-python -m pyerowid.dataset --out corpus --ids 1,2,14
-python -m pyerowid.dataset --out corpus --search LSD --limit 10
-python -m pyerowid.dataset --out corpus --substances pharms --max-substances 5
+python -m pyerowid.dataset experiences --out experiences.jsonl --limit 20
+python -m pyerowid.dataset substances --out substances.jsonl --limit 5
+python -m pyerowid.dataset all --out erowid_dataset   # ignores --limit
 ```
 
-The dumper is also installed as the `pyerowid-dump` console script.
+The same command is installed as `pyerowid-dump`. It also takes `--delay`,
+`--transport` and `--quiet`.
 
-> **Bulk crawl is a homelab job.** Erowid has 100k+ experience ids and the
-> vaults add thousands of substance pages. Validate locally on a small sample
-> first (the defaults are tiny on purpose). Then run the full crawl on the
-> homelab box with a generous `--delay`, resuming as needed. Never hammer the
-> site from a dev loop.
+> **A complete crawl is a homelab job.** The experience ids go past 100 000.
+> Try a small `--limit` first. Never set a shorter delay against the live site.
 
 ## Failed items in a JSONL crawl
 
@@ -57,8 +53,8 @@ row from the Internet Archive has an `archived_at` date.
 
 | Dataset | Source | Shape | Headline fields |
 |---|---|---|---|
-| **Experience reports** | `exp.php` / search | one md/report | `text` (long free-text), `substance`, `year`, `dosage`, demographics |
-| **Substance vault** | `/pharms/` and other vault pages | one md/substance | `name`, `listing_url`, `other_names`, `chem_name`, `effects`/`uses`, `description` |
+| **Experience reports** | `exp.php` | one row per report | `text` (long free-text), `substance`, `year`, `dosage`, demographics |
+| **Substance vault** | `/pharms/` and other vault pages | one row per page | `name`, `listing_url`, `other_names`, `chem_name`, `effects`/`uses`, `description` |
 | **Dose records** | dose charts inside reports | tabular rows | `substance`, `amount`, `method`, `time`, `form` |
 
 The experience corpus is the flagship dataset: tens of thousands of long,
@@ -75,8 +71,8 @@ year.
   classification of report text.
 - **Dose extraction**: the dose charts give aligned text-to-structured-dose
   pairs for an amount, route, and timing extractor.
-- **Retrieval and RAG**: the markdown corpus is built for chunk-and-embed
-  pipelines. It is the substrate for a harm-reduction assistant that answers
+- **Retrieval and RAG**: the report text and the substance facts can be cut
+  and embedded. They are the substrate for a harm-reduction assistant that answers
   from real reports and substance facts rather than model priors.
 - **Summarization**: turning long reports into short, safety-oriented
   summaries (onset, peak, comedown, adverse effects).
